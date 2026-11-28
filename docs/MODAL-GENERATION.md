@@ -86,7 +86,7 @@ distinction; metadata is not proof of quality, licensing or content behaviour.
 - No persistent Modal Volumes, scheduled runs, warm minimum or background GPU
   generation. Each GPU function has one container maximum, no configured retries,
   a 15-minute execution timeout, a 10-minute startup timeout and a single-use
-  container. Model downloading occurs inside the execution time. Temporary disk is 192 GiB;
+  container. Model downloading occurs inside the execution time. Temporary disk requests Modal’s 512 GiB minimum;
   the larger Wan presets allow 130 GiB of model downloads.
 - Each new job reserves **US$2.50** from a local monthly allowance capped at US$20.
   This is conservative bookkeeping, not an actual price or a provider billing

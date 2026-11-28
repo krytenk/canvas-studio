@@ -12,14 +12,14 @@ image=(modal.Image.debian_slim(python_version='3.11')
  .pip_install('torch==2.9.1','diffusers==0.43.0','transformers==5.24.1',
   'accelerate==1.16.0','safetensors','sentencepiece','ftfy==6.3.1','protobuf',
   'imageio[ffmpeg]','peft==0.22.0','bitsandbytes==0.50.2','Pillow')
+ .env({'PYTHONPATH':'/opt/canvas','HF_HUB_DISABLE_TELEMETRY':'1','DO_NOT_TRACK':'1'})
  .add_local_file(HERE/'studio_inference.py','/opt/canvas/studio_inference.py')
- .add_local_file(HERE/'studio_modal_runtime.py','/opt/canvas/studio_modal_runtime.py')
- .env({'PYTHONPATH':'/opt/canvas','HF_HUB_DISABLE_TELEMETRY':'1','DO_NOT_TRACK':'1'}))
+ .add_local_file(HERE/'studio_modal_runtime.py','/opt/canvas/studio_modal_runtime.py'))
 
 # Optional: created directly by the owner in Modal. No values are put in source.
 secret_name=os.environ.get('CANVAS_MODAL_PROVIDER_SECRET','')
 secrets=[modal.Secret.from_name(secret_name)] if secret_name else []
-limits=dict(image=image,cpu=2,memory=98304,ephemeral_disk=196608,
+limits=dict(image=image,cpu=2,memory=98304,ephemeral_disk=524288,
  timeout=900,startup_timeout=600,min_containers=0,max_containers=1,
  buffer_containers=0,scaledown_window=2,retries=0,single_use_containers=True,
  secrets=secrets)
