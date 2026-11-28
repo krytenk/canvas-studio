@@ -1,5 +1,16 @@
 # Canvas Studio validation
 
+## 1.22.0 studio appearance
+
+108 engine checks pass. The visual refinement retains the existing editing and
+portable-project workflows. Nine sampled browser text/control pairs exceed 4.5:1
+contrast (7.38:1–13.90:1 in these samples); keyboard focus, reduced motion,
+local fonts/artwork and the 700 px layout pass. Native Home, Research, selected
+passage/save, editing and export were checked at 1280×900 and 1024×680.
+The [visual design guide](VISUAL-DESIGN.md) records decisions and limits.
+[Full Linux regression run](https://github.com/krytenk/canvas-studio/actions/runs/46165309600)
+for code revision `7f0c4877c57b8acde192060c051f30ff55b88232`.
+
 ## 1.21.0 publishing workflows and personal Research
 
 See [the measured 1.21.0 acceptance report](VALIDATION-1.21.0.md) for the common

@@ -16,7 +16,9 @@ the [practical workflow guide](docs/PRINT-STUDIO-GUIDE.md).
 The [whole-app usability review](docs/USABILITY-REVIEW-2026-11-27.md) prioritises
 guided workflows, browser/desktop consistency and the requirements for public hosting.
 
-![A4 example layout exported by Canvas Studio](docs/example-layout.png)
+![Canvas Studio Home with keyboard focus visible](docs/studio-home.png)
+
+[Desktop Home](docs/studio-home-desktop.png) · [Visual design and research](docs/VISUAL-DESIGN.md)
 
 See the [starting workflows](docs/STARTING-WORKFLOWS.md),
 [personal Research guide](docs/PERSONAL-RESEARCH.md) and

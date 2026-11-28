@@ -3,7 +3,8 @@
 The desktop and browser now share a graphite studio palette, locally bundled
 Noto Sans interface type, mint action/selection accents and the same four workflow
 illustrations. White paper, template artwork and rendered media keep their own
-colours. This is a refinement of the working studio, not a new document format.
+colours. The desktop export dialog uses the same action palette and simpler labels.
+This is a refinement of the working studio, not a new document format.
 
 ## Research translated into decisions
 
