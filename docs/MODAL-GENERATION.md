@@ -65,14 +65,16 @@ this is not a promise of unrestricted hosting.
 
 | Source / recipe | Modal target | Scope |
 | --- | --- | --- |
-| Qwen Image 2512 | A100 80 GB | Larger image pipeline, BF16, true CFG; pinned public Apache-2.0 model |
-| Wan 2.2 A14B text-to-video | A100 80 GB | Dual-denoiser video; approximately 118 GiB original weights |
-| Wan 2.2 A14B image-to-video | A100 80 GB | One initial reference frame; approximately 118 GiB original weights |
+| Qwen Image 2512 | A100 80 GB, H100 fallback | Larger image pipeline, BF16, true CFG; pinned public Apache-2.0 model |
+| Wan 2.2 A14B text-to-video | A100 80 GB, H100 fallback | Dual-denoiser video; approximately 118 GiB original weights |
+| Wan 2.2 A14B image-to-video | A100 80 GB, H100 fallback | One initial reference frame; approximately 118 GiB original weights |
 | Existing SDXL, Z-Image, FLUX Klein, smaller Wan/LTX/VACE recipes | L40S or A100 80 GB according to recipe | Compatibility remains recipe-specific; VACE retains multi-reference input |
 | Civitai complete SDXL / SD 1.5 safetensors checkpoints | L40S | Existing checked single-file loader; source and base-model terms must allow the intended use |
 
-GPU selection is automatic; H100 is also available to explicitly reviewed recipe
-metadata. Larger hardware does not make every discovered model compatible.
+GPU selection is automatic. The 80 GB class prefers A100 and allows H100
+(including Modal’s same-price H200 upgrades) when A100 capacity is unavailable;
+explicitly reviewed recipes can also select H100 directly. The selected device
+is recorded in the receipt. [GPU fallbacks](https://modal.com/docs/guide/gpu#gpu-fallbacks). Larger hardware does not make every discovered model compatible.
 Civitai transformer-only files, unsupported base families and standalone LoRAs
 need dedicated loaders before they can be generated. Model discovery keeps this
 distinction; metadata is not proof of quality, licensing or content behaviour.

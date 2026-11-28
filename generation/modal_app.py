@@ -29,7 +29,7 @@ def infer_l40s(spec,payloads,nonce):
  from studio_modal_runtime import infer_remote
  return infer_remote(spec,payloads,nonce)
 
-@app.function(gpu='A100-80GB',**limits)
+@app.function(gpu=['A100-80GB','H100'],**limits)
 def infer_a10080(spec,payloads,nonce):
  from studio_modal_runtime import infer_remote
  return infer_remote(spec,payloads,nonce)
