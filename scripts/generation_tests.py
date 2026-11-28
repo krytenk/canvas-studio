@@ -208,7 +208,7 @@ class GenerationTests(unittest.TestCase):
   meta={'siblings':[{'rfilename':'model_index.json','size':100},{'rfilename':'unet/diffusion_pytorch_model.safetensors','size':27*1024**3}]}
   ai.save_settings({'kaggle_username':'studio-test','kaggle_token':'test-token'})
   with patch.object(ai,'request_json',return_value=meta):
-   with self.assertRaisesRegex(ValueError,'No GPU notebook was submitted'):REAL_PREFLIGHT(self.request)
+   with self.assertRaisesRegex(ValueError,'No GPU job was submitted'):REAL_PREFLIGHT(self.request)
    self.assertGreater(REAL_PREFLIGHT({**self.request,'download_limit_gb':32})['download_gib'],26)
   with patch.object(ai,'preflight',side_effect=ValueError('Download budget too small')),patch.object(ai,'cli') as cli,self.assertRaises(ValueError):ai.submit(self.request,self.job())
   cli.assert_not_called()

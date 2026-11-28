@@ -18,6 +18,10 @@ static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 static REMOTE_GENERATIONS: AtomicUsize = AtomicUsize::new(0);
 static SCRIPT: OnceLock<Result<PathBuf, String>> = OnceLock::new();
 const WORKER_FILES: &[(&str, &str)] = &[
+    (
+        "studio_modal.py",
+        include_str!("../generation/studio_modal.py"),
+    ),
     ("studio_ai.py", include_str!("../generation/studio_ai.py")),
     (
         "studio_inference.py",

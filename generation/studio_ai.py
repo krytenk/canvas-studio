@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from studio_inference import validate,run as infer,REPO,select_files,reference_items,reference_fingerprint
 HERE=Path(__file__).resolve().parent
-VERSION='1.22.0';KAGGLE_VERSION='2.2.5'
+VERSION='1.23.0';KAGGLE_VERSION='2.2.5'
 def root():
  p=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))/'canvas-studio/ai';p.mkdir(parents=True,exist_ok=True);p.chmod(0o700);return p
 def write(path,value):
@@ -14,12 +14,16 @@ def write(path,value):
 def settings():
  p=root()/'connections.json';return json.loads(p.read_text()) if p.exists() else {}
 def save_settings(v):
- allowed={'kaggle_username','kaggle_token','hf_token','civitai_token','cache_dir'}
+ allowed={'kaggle_username','kaggle_token','hf_token','civitai_token','cache_dir','compute_backend','modal_enabled','modal_budget_usd','modal_credit_month'}
  if set(v)-allowed:raise ValueError('Unknown connection setting')
  data=settings()
  for k,value in v.items():
   if not isinstance(value,str) or len(value)>4096:raise ValueError('Invalid connection setting')
   if k=='kaggle_username' and value and not re.fullmatch('[A-Za-z0-9_-]{2,50}',value):raise ValueError('Enter your Kaggle username')
+  if k=='compute_backend' and value not in ('modal','kaggle'):raise ValueError('Choose Modal or Kaggle')
+  if k=='modal_enabled' and value not in ('true','false'):raise ValueError('Choose enabled or disabled')
+  if k=='modal_budget_usd' and not 0<=float(value)<=20:raise ValueError('Use a Modal credit allowance up to US$20')
+  if k=='modal_credit_month' and value and not re.fullmatch(r'\d{4}-\d{2}',value):raise ValueError('Use a YYYY-MM credit review month')
   if k=='cache_dir' and value:
    p=Path(value).expanduser();p.mkdir(parents=True,exist_ok=True);data[k]=str(p.resolve());continue
   if value:data[k]=value
@@ -32,7 +36,8 @@ def kaggle():
  return [tool_python(),'-m','kaggle']
 def connection_state():
  s=settings();cache=Path(s.get('cache_dir',root()/'models'));cache.mkdir(parents=True,exist_ok=True)
- return {'kaggle_configured':bool(s.get('kaggle_token') or os.environ.get('KAGGLE_API_TOKEN') or (Path.home()/'.kaggle/access_token').exists() or (Path.home()/'.kaggle/kaggle.json').exists()),'kaggle_username':s.get('kaggle_username',os.environ.get('KAGGLE_USERNAME','')),'hf_configured':bool(s.get('hf_token') or os.environ.get('HF_TOKEN') or (Path.home()/'.cache/huggingface/token').exists()),'civitai_configured':bool(s.get('civitai_token') or os.environ.get('CIVITAI_API_KEY')),'cache_dir':str(cache),'free_cache_gb':round(shutil.disk_usage(cache).free/1024**3,1),'tools_installed':tool_python()!=sys.executable,'kaggle_version':KAGGLE_VERSION,'gpu_note':'Kaggle availability and remaining GPU quota are account-controlled; two T4s do not pool memory automatically.'}
+ from studio_modal import state as modal_state
+ return {**modal_state(s),'compute_backend':s.get('compute_backend','kaggle'),'kaggle_configured':bool(s.get('kaggle_token') or os.environ.get('KAGGLE_API_TOKEN') or (Path.home()/'.kaggle/access_token').exists() or (Path.home()/'.kaggle/kaggle.json').exists()),'kaggle_username':s.get('kaggle_username',os.environ.get('KAGGLE_USERNAME','')),'hf_configured':bool(s.get('hf_token') or os.environ.get('HF_TOKEN') or (Path.home()/'.cache/huggingface/token').exists()),'civitai_configured':bool(s.get('civitai_token') or os.environ.get('CIVITAI_API_KEY')),'cache_dir':str(cache),'free_cache_gb':round(shutil.disk_usage(cache).free/1024**3,1),'tools_installed':tool_python()!=sys.executable,'kaggle_version':KAGGLE_VERSION,'gpu_note':'Kaggle availability and remaining GPU quota are account-controlled; two T4s do not pool memory automatically.'}
 def env():
  result=os.environ.copy();s=settings()
  for key,name in [('kaggle_token','KAGGLE_API_TOKEN'),('hf_token','HF_TOKEN'),('civitai_token','CIVITAI_API_KEY')]:
@@ -204,7 +209,7 @@ def prepare(v,folder):
   for path in sorted(dest.iterdir()):z.write(path,path.name)
  return {'source_available':True,'kernel':handle,'private':True,'model':s['model']['id'],'requires_connection':manifest['requires_connection'],'package_bytes':(folder/'motion-source.zip').stat().st_size,'note':manifest['upload_note']}
 def preflight(v):
- """Check weight access and byte budget locally before reserving any Kaggle GPU."""
+ """Check weight access and byte budget locally before reserving any GPU."""
  s=spec(v);model=s['model']
  if model.get('provider')=='civitai':size=model.get('weight_bytes',0)
  else:
@@ -214,9 +219,9 @@ def preflight(v):
   selected=select_files(files,s['precision'])
   if any(f.rfilename.endswith('.safetensors') and not f.size for f in selected):raise ValueError('The provider did not report all weight sizes. Check the model before submitting a GPU run')
   size=sum(f.size or 0 for f in selected)
- if not size:raise ValueError('Weight size could not be verified; no GPU notebook was submitted')
+ if not size:raise ValueError('Weight size could not be verified; no GPU job was submitted')
  gib=size/1024**3
- if gib>s['download_limit_gb']:raise ValueError(f'Model weights require {gib:.1f} GiB, above the {s["download_limit_gb"]} GiB download limit. Increase Download limit to at least {int(gib)+1} GiB or choose another model. No GPU notebook was submitted')
+ if gib>s['download_limit_gb']:raise ValueError(f'Model weights require {gib:.1f} GiB, above the {s["download_limit_gb"]} GiB download limit. Increase Download limit to at least {int(gib)+1} GiB or choose another model. No GPU job was submitted')
  return {'weight_bytes':size,'download_gib':round(gib,2),'checked_before_gpu':True}
 def reference_dataset(s,folder):
  """Keep lossless input bytes outside Kaggle's one-megabyte notebook source limit."""
@@ -235,21 +240,21 @@ def reference_dataset(s,folder):
   write(upload/'dataset-metadata.json',{'id':handle,'title':slug,'licenses':[{'name':'other'}],'description':'Private Canvas Studio generation input. No public redistribution licence is granted. All rights remain with the respective rights holders.','isPrivate':True})
   write(cache,{'id':handle,'sha256':identity,'reference_hashes':hashes,'state':'uploading'})
   try:response=cli(['datasets','create','-p',str(upload),'--keep-tabular'],120)
-  except subprocess.TimeoutExpired:raise ValueError('Private reference upload is unconfirmed. Retry to check this same input; no GPU notebook was submitted') from None
+  except subprocess.TimeoutExpired:raise ValueError('Private reference upload is unconfirmed. Retry to check this same input; no GPU job was submitted') from None
   except Exception:
    cache.unlink(missing_ok=True);raise
-  if 'Your private Dataset is being created.' not in response or 'https://www.kaggle.com/datasets/'+handle not in response:raise ValueError('Kaggle did not confirm a private reference dataset. No GPU notebook was submitted')
+  if 'Your private Dataset is being created.' not in response or 'https://www.kaggle.com/datasets/'+handle not in response:raise ValueError('Kaggle did not confirm a private reference dataset. No GPU job was submitted')
  deadline=time.monotonic()+120
  while True:
   status=json.loads(cli(['datasets','status',handle,'--format','json'],30))
   state=status.get('status','').lower()
   if state=='ready':break
-  if state in ('error','failed','deleted') or time.monotonic()>deadline:raise ValueError('Private reference input is not ready ('+state+'). Retry to check it before submitting; no GPU notebook was submitted')
+  if state in ('error','failed','deleted') or time.monotonic()>deadline:raise ValueError('Private reference input is not ready ('+state+'). Retry to check it before submitting; no GPU job was submitted')
   time.sleep(2)
  if status.get('current_version_number')!=1:raise ValueError('Private reference dataset was changed; use a new input rather than a different dataset version')
  cli(['datasets','metadata',handle,'-p',str(metadata)],30)
  info=json.loads((metadata/'dataset-metadata.json').read_text());info=info.get('info',info)
- if info.get('isPrivate') is not True:raise ValueError('Reference dataset is not private. No GPU notebook was submitted')
+ if info.get('isPrivate') is not True:raise ValueError('Reference dataset is not private. No GPU job was submitted')
  result={'id':handle,'version':1,'private':True,'sha256':identity,'reference_hashes':hashes,'state':'ready'};write(cache,result);return result
 
 def submit(v,folder):
@@ -292,6 +297,10 @@ def versioned_kernel(record):
  version=record.get('version')
  return record['kernel']+('/'+str(version) if type(version) is int and version>0 else '')
 def remote_status(v):
+ record=run_record(v['run_id'],v.get('document_id'))
+ if record.get('compute')=='modal':
+  from studio_modal import status
+  return status(v['run_id'],v.get('document_id'))
  record=run_record(v['run_id'],v.get('document_id'));response=cli(['kernels','status',versioned_kernel(record)]);lower=response.lower();state='complete' if 'complete' in lower else 'error' if any(w in lower for w in ['error','failed','cancel']) else 'running' if 'running' in lower else 'queued'
  result={'run_id':v['run_id'],'kernel':record['kernel'],'model':record['model']['id'],'remote_state':state,'response':response,'url':'https://www.kaggle.com/code/'+record['kernel']}
  if state=='error':
@@ -305,6 +314,10 @@ def format_log_tail(raw):
  except (ValueError,TypeError):text=raw
  return redact(text,None)[-4000:]
 def remote_download(v,folder):
+ record=run_record(v['run_id'],v.get('document_id'))
+ if record.get('compute')=='modal':
+  from studio_modal import create as modal_create
+  return modal_create(v,folder,spec,lambda _:None)
  record=run_record(v['run_id'],v.get('document_id'));state=remote_status(v)
  if state['remote_state']!='complete':raise ValueError('Kaggle inference is not complete yet')
  folder=Path(folder);dest=folder/'download';dest.mkdir(exist_ok=True)
@@ -326,6 +339,15 @@ def creation_defaults(v):
 def create(v,folder,progress=lambda value:None):
  """Submit once, monitor in the worker, then deliver the verified local asset."""
  folder=Path(folder);v=creation_defaults(v) if not v.get('run_id') else dict(v)
+ compute=v.get('compute',settings().get('compute_backend','kaggle'))
+ if v.get('run_id'):
+  saved=run_record(v['run_id'],v.get('document_id'))
+  compute=saved.get('compute','kaggle')
+ if compute not in ('kaggle','modal'):raise ValueError('Choose Modal or Kaggle compute')
+ if compute=='modal':
+  from studio_modal import create as modal_create
+  if not v.get('run_id'):preflight(v)
+  return modal_create(v,folder,spec,progress)
  run_id=v.get('run_id');document=v.get('document_id');started=time.monotonic()
  def update(phase,**extra):
   progress({'phase':phase,'run_id':run_id,'automatic':True,**extra})
@@ -360,6 +382,9 @@ def create(v,folder,progress=lambda value:None):
 def execute(v,folder,progress=lambda value:None):
  action=v.get('operation');folder=Path(folder)
  if action=='create':return create(v,folder,progress)
+ if action=='cancel_remote':
+  from studio_modal import cancel
+  return cancel(v['run_id'],v.get('document_id'))
  if action=='connections':return connection_state()
  if action=='save_connections':return save_settings(v['settings'])
  if action=='search':return search(v)

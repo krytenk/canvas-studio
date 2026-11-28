@@ -39,6 +39,10 @@ pub(crate) struct GenerationUi {
     hf_token: String,
     civitai_token: String,
     cache: String,
+    compute: String,
+    modal_enabled: bool,
+    modal_budget: String,
+    modal_month: String,
     initialized: bool,
     jobs: Vec<Value>,
     poll: f64,
@@ -84,6 +88,10 @@ impl Default for GenerationUi {
             hf_token: String::new(),
             civitai_token: String::new(),
             cache: String::new(),
+            compute: "kaggle".into(),
+            modal_enabled: false,
+            modal_budget: "0".into(),
+            modal_month: String::new(),
             initialized: false,
             jobs: Vec::new(),
             poll: 0.,
@@ -155,6 +163,10 @@ impl CanvasStudioApp {
     fn generation_request(&self, operation: &str) -> Value {
         let g = &self.generation_ui;
         let mut v = json!({"operation":operation,"model_id":g.model,"prompt":g.prompt,"negative_prompt":g.negative,"width":g.width,"height":g.height,"steps":g.steps,"guidance":g.guidance,"seed":g.seed,"precision":g.precision,"quantization":g.quantization,"offload":g.offload,"device":if g.cpu{"cpu"}else{"cuda"},"content_mode":g.content,"use":if g.commercial{"commercial"}else{"research"},"license_acknowledged":g.ack,"download_limit_gb":g.limit,"frames":g.frames,"fps":g.fps,"timeout":1800});
+        v["compute"] = json!(g.compute);
+        if g.compute == "modal" {
+            v["timeout"] = json!(900);
+        }
         v["reference_fit"] = json!(g.reference_fit);
         v["reference_strength"] = json!(g.reference_strength);
         let supports = crate::generation::catalog()["models"]
@@ -205,6 +217,19 @@ impl CanvasStudioApp {
             if let Some(model) = models.iter().find(|m| m["id"] == self.generation_ui.model) {
                 self.generation_select_model(model);
             }
+            self.generation_ui.compute = connection["compute_backend"]
+                .as_str()
+                .unwrap_or("kaggle")
+                .into();
+            self.generation_ui.modal_enabled = connection["modal_enabled"] == true;
+            self.generation_ui.modal_budget = connection["modal_budget_usd"]
+                .as_str()
+                .unwrap_or("0")
+                .into();
+            self.generation_ui.modal_month = connection["modal_credit_month"]
+                .as_str()
+                .unwrap_or("")
+                .into();
             self.generation_ui.initialized = true;
         }
         let now = ui.input(|i| i.time);
@@ -221,10 +246,22 @@ impl CanvasStudioApp {
         }
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs(1));
-        let connected = connection["kaggle_configured"] == true
+        let kaggle_connected = connection["kaggle_configured"] == true
             && connection["kaggle_username"]
                 .as_str()
                 .is_some_and(|v| !v.is_empty());
+        let connected = if self.generation_ui.compute == "modal" {
+            connection["modal_enabled"] == true
+                && connection["modal_authenticated"] == true
+                && connection["modal_credit_current"] == true
+                && self
+                    .generation_ui
+                    .modal_budget
+                    .parse::<f64>()
+                    .is_ok_and(|v| v >= 2.5)
+        } else {
+            kaggle_connected
+        };
         let busy = self.generation_ui.jobs.iter().any(|j| {
             j["state"] == "running"
                 && ["ai_image", "ai_video"].contains(&j["mode"].as_str().unwrap_or(""))
@@ -280,13 +317,13 @@ impl CanvasStudioApp {
                 ui.checkbox(&mut self.generation_ui.commercial,"Commercial / advertising use");ui.checkbox(&mut self.generation_ui.ack,"I have reviewed this model's terms and confirmed my rights");
                 egui::ComboBox::from_label("Output check").selected_text(&self.generation_ui.content).show_ui(ui,|ui|{ui.selectable_value(&mut self.generation_ui.content,"flexible".into(),"Model defaults");ui.selectable_value(&mut self.generation_ui.content,"standard".into(),"Additional output check");});
                 ui.collapsing("Find more models",|ui|{egui::ComboBox::from_label("Provider").selected_text(&self.generation_ui.provider).show_ui(ui,|ui|{for v in ["huggingface","civitai"]{ui.selectable_value(&mut self.generation_ui.provider,v.into(),v);}});ui.text_edit_singleline(&mut self.generation_ui.search);ui.checkbox(&mut self.generation_ui.mature,"Include mature model listings");if ui.button("Search models").clicked(){self.generation_action(json!({"operation":"search","provider":self.generation_ui.provider,"query":self.generation_ui.search,"task":self.generation_ui.task,"include_mature":self.generation_ui.mature}));}for job in self.generation_ui.jobs.clone(){if let Some(rows)=job["result"]["models"].as_array(){for m in rows{ui.horizontal_wrapped(|ui|{ui.hyperlink_to(m["name"].as_str().unwrap_or("Model"),m["url"].as_str().unwrap_or("https://huggingface.co"));if ui.small_button("Add compatible recipe").clicked(){self.generation_action(json!({"operation":"register","provider":m["provider"],"id":m["id"],"version_id":m["version_id"]}));}});}}}});
-                ui.collapsing("Developer tools",|ui|{for (operation,label) in [("prepare","Prepare notebook"),("submit","Submit only"),("generate","Generate locally")]{if ui.button(label).clicked(){self.generation_action(self.generation_request(operation));}}});
+                ui.collapsing("Developer tools",|ui|{for (operation,label) in [("prepare","Prepare notebook"),("submit","Submit only"),("generate","Generate locally")]{if (self.generation_ui.compute!="modal"||operation=="generate")&&ui.button(label).clicked(){self.generation_action(self.generation_request(operation));}}});
             });
             if model["commercial"]=="research" && self.generation_ui.commercial {ui.small("This model is for personal research. Choose a commercial model or change project use in More options.");}
             ui.add_space(12.);let photos_ready=model["reference_required"]!=true || self.generation_ui.reference || !self.generation_ui.reference_ids.is_empty() && self.generation_ui.reference_ids.len()<=maximum;
             let valid=connected && !busy && photos_ready && !self.generation_ui.prompt.trim().is_empty() && model["runnable"]==true;
             if ui.add_enabled(valid,egui::Button::new(RichText::new(if busy{"Generating…"}else{"Generate"}).size(19.).strong().color(Color32::from_rgb(21,59,45))).fill(Color32::from_rgb(198,229,201)).min_size(egui::vec2(220.,48.))).clicked(){self.generation_action(self.generation_request("create"));}
-            ui.small(if connected{"Kaggle runs in the background. Your finished creation appears here automatically."}else{"Connect Kaggle once below to get started."});
+            ui.small(if connected{if self.generation_ui.compute=="modal"{"Modal runs in the background. Your finished creation appears here automatically."}else{"Kaggle runs in the background. Your finished creation appears here automatically."}}else{"Connect your GPU service once below to get started."});
             ui.add_space(20.);ui.heading("Your creations");
             let creations=self.generation_ui.jobs.clone().into_iter().filter(|j|["ai_image","ai_video"].contains(&j["mode"].as_str().unwrap_or(""))).collect::<Vec<_>>();
             if creations.is_empty(){ui.label("Your next creation starts with an idea.");}
@@ -304,17 +341,20 @@ impl CanvasStudioApp {
                         if ui.button("Save…").clicked(){if let Some(path)=rfd::FileDialog::new().set_file_name(if job["mode"]=="ai_video"{"creation.mp4"}else{"creation.png"}).save_file(){self.status_banner=match crate::media_service::output(id,&self.project.document_id).and_then(|source|fs_copy(&source,&path)){Ok(())=>"Creation saved".into(),Err(e)=>e};}}
                     });
                 } else {ui.strong("Generation needs attention");ui.collapsing("Show details",|ui|{ui.label(job["error"].as_str().unwrap_or("Generation was stopped"));});if let Some(run)=job["generation"]["run_id"].as_str(){if ui.button("Continue").clicked(){self.generation_action(json!({"operation":"create","run_id":run}));}}}
+                if job["state"]!="complete"&&job["generation"]["compute"]=="modal"{if let Some(run)=job["generation"]["run_id"].as_str(){if ui.button("Cancel Modal run").clicked(){if job["state"]=="running"{let _=crate::media_service::cancel(id,&self.project.document_id);}else{self.generation_action(json!({"operation":"cancel_remote","run_id":run}));}}}}
             });});}
-            ui.add_space(14.);egui::CollapsingHeader::new(if connected{"Connection settings"}else{"Connect Kaggle"}).default_open(!connected).show(ui,|ui|{
+            ui.add_space(14.);egui::CollapsingHeader::new(if connected{"Connection settings"}else{"Connect GPU service"}).default_open(!connected).show(ui,|ui|{
                 ui.small("Your saved connection is reused each time. Use an API token, not your Google password.");
+                egui::ComboBox::from_label("GPU service").selected_text(&self.generation_ui.compute).show_ui(ui,|ui|{for v in ["modal","kaggle"]{ui.selectable_value(&mut self.generation_ui.compute,v.into(),v);}});
+                ui.collapsing("Modal credit allowance",|ui|{ui.label("Connect the official Modal SDK and deploy the private worker once. Provider keys for authenticated cloud downloads belong in Modal Secrets. This runner creates no persistent Volumes.");ui.checkbox(&mut self.generation_ui.modal_enabled,"SDK connected and deployment ready");ui.label("Local monthly credit allowance · US$2.50–20");ui.text_edit_singleline(&mut self.generation_ui.modal_budget);ui.label("Credits and zero spend limit reviewed · YYYY-MM");ui.text_edit_singleline(&mut self.generation_ui.modal_month);});
                 ui.label("Kaggle username");ui.text_edit_singleline(&mut self.generation_ui.kaggle_user);
                 for (label,value) in [("Kaggle API token",&mut self.generation_ui.kaggle_token),("Hugging Face token",&mut self.generation_ui.hf_token),("Civitai API key",&mut self.generation_ui.civitai_token)]{ui.label(label);ui.add(egui::TextEdit::singleline(value).password(true).hint_text("Leave blank to keep saved value"));}
-                if ui.button("Save connection").clicked(){match crate::generation::save_connections(json!({"kaggle_username":self.generation_ui.kaggle_user,"kaggle_token":self.generation_ui.kaggle_token,"hf_token":self.generation_ui.hf_token,"civitai_token":self.generation_ui.civitai_token})){Ok(())=>{self.generation_ui.kaggle_token.clear();self.generation_ui.hf_token.clear();self.generation_ui.civitai_token.clear();self.status_banner="Connection saved".into();},Err(e)=>self.status_banner=e}}
+                if ui.button("Save connection").clicked(){match crate::generation::save_connections(json!({"kaggle_username":self.generation_ui.kaggle_user,"kaggle_token":self.generation_ui.kaggle_token,"hf_token":self.generation_ui.hf_token,"civitai_token":self.generation_ui.civitai_token,"compute_backend":self.generation_ui.compute,"modal_enabled":self.generation_ui.modal_enabled.to_string(),"modal_budget_usd":self.generation_ui.modal_budget,"modal_credit_month":self.generation_ui.modal_month})){Ok(())=>{self.generation_ui.kaggle_token.clear();self.generation_ui.hf_token.clear();self.generation_ui.civitai_token.clear();self.status_banner="Connection saved".into();},Err(e)=>self.status_banner=e}}
                 ui.hyperlink_to("Get a Kaggle API token","https://www.kaggle.com/settings/api");
             });
             ui.collapsing("Technical history",|ui|{
                 if ui.button("Clear finished generation tasks").clicked(){match crate::media_service::clear_finished_kind(&self.project.document_id,true){Ok(_)=>{self.generation_ui.poll=0.;self.generation_ui.previews.clear();},Err(e)=>self.status_banner=e}}
-                for job in self.generation_ui.jobs.clone().iter().filter(|j|j["mode"].as_str().is_some_and(|m|m.starts_with("ai_"))){ui.push_id(job["id"].to_string(),|ui|{ui.collapsing(format!("{} · {}",job["mode"],job["state"]),|ui|{if job["state"]=="running" && ui.button("Stop local waiting").clicked(){let _=crate::media_service::cancel(job["id"].as_str().unwrap_or(""),&self.project.document_id);}if let Some(error)=job["error"].as_str(){ui.label(error);}if let Some(link)=job["result"]["url"].as_str(){ui.hyperlink_to("Kaggle details",link);}if job["result"]["source_available"]==true && ui.button("Save notebook ZIP").clicked(){if let Some(path)=rfd::FileDialog::new().set_file_name("inference.zip").save_file(){if let Ok(source)=crate::media_service::source_output(job["id"].as_str().unwrap_or(""),&self.project.document_id){let _=fs_copy(&source,&path);}}}});});}
+                for job in self.generation_ui.jobs.clone().iter().filter(|j|j["mode"].as_str().is_some_and(|m|m.starts_with("ai_"))){ui.push_id(job["id"].to_string(),|ui|{ui.collapsing(format!("{} · {}",job["mode"],job["state"]),|ui|{if job["state"]=="running" && ui.button("Stop local waiting").clicked(){let _=crate::media_service::cancel(job["id"].as_str().unwrap_or(""),&self.project.document_id);}if let Some(error)=job["error"].as_str(){ui.label(error);}if let Some(link)=job["result"]["url"].as_str(){ui.hyperlink_to(if job["result"]["compute"]=="modal"{"Modal details"}else{"Kaggle details"},link);}if job["result"]["source_available"]==true && ui.button("Save notebook ZIP").clicked(){if let Some(path)=rfd::FileDialog::new().set_file_name("inference.zip").save_file(){if let Ok(source)=crate::media_service::source_output(job["id"].as_str().unwrap_or(""),&self.project.document_id){let _=fs_copy(&source,&path);}}}});});}
             });
         });
     }

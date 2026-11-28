@@ -1,5 +1,14 @@
 # Changes
 
+## 1.23.0 - Personal Modal generation adapter
+
+- Added private Modal GPU functions and shared desktop/browser service selection for compatible Hugging Face/Civitai recipes, including larger Qwen and Wan A14B pipelines.
+- Added monthly credit review, conservative local reservations, single unresolved-job guard, resumable call identities, remote cancellation and verified output/reference delivery.
+- Uses ephemeral model storage and zero warm minimums; provider keys are referenced through owner-created Modal Secrets rather than copied from local source connections.
+- Added owner-only personal-profile setup while explicit publishing deployments keep generation disabled.
+- Added offline budget/integrity tests and actual app/worker/browser PNG and reference-video delivery tests with an isolated fake SDK. Live GPU acceptance is recorded separately.
+
+
 ## 1.22.0 - Graphite studio visual refinement
 
 - Unified desktop/browser chrome around a graphite palette, mint selection and action accents, clearer borders and consistent typography.

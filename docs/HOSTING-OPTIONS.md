@@ -62,13 +62,17 @@ once a private hosting move is requested.
 ## Publishing profile
 
 `run.sh`, the desktop launcher and `run-browser.sh` default to
-`CANVAS_STUDIO_PROFILE=publishing`. Home offers product design, campaigns, video
+`CANVAS_STUDIO_PROFILE=publishing` on a fresh installation. The owner can opt in
+to personal generation through the private local profile preference created by
+Modal setup; an explicit publishing environment variable always overrides that
+preference. Set it explicitly for any publishing deployment. Home offers product design, campaigns, video
 editing and Research. Generation navigation is hidden and generation API/worker
 requests are rejected before inference starts. No model keys are required.
 
 The existing optional personal-generation tools can be selected explicitly with
 `CANVAS_STUDIO_PROFILE=personal`. Direct binary launches also leave generation
-disabled unless explicitly selected. Integration checks opt in to exercise the
+disabled unless personal mode is selected through the environment or the owner’s
+private profile preference. Integration checks opt in to exercise the
 optional tools. This is an owner's deployment feature switch, not subscription
 authentication. It does
 not make the current single-user server a public SaaS.

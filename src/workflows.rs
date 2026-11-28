@@ -40,7 +40,19 @@ pub const TASKS: [Workflow; 4] = [
 ];
 
 pub fn generation_available() -> bool {
-    generation_for_profile(std::env::var("CANVAS_STUDIO_PROFILE").ok().as_deref())
+    if let Ok(profile) = std::env::var("CANVAS_STUDIO_PROFILE") {
+        return generation_for_profile(Some(&profile));
+    }
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::var_os("HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_default()
+                .join(".config")
+        });
+    std::fs::read_to_string(config.join("canvas-studio/profile"))
+        .is_ok_and(|s| generation_for_profile(Some(s.trim())))
 }
 fn generation_for_profile(profile: Option<&str>) -> bool {
     matches!(profile, Some("personal"))

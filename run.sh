@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export CANVAS_STUDIO_PROFILE="${CANVAS_STUDIO_PROFILE:-publishing}"
+if [ -z "${CANVAS_STUDIO_PROFILE+x}" ]; then
+    studio_profile_file="${XDG_CONFIG_HOME:-$HOME/.config}/canvas-studio/profile"
+    studio_owner_profile=""
+    if [ -f "$studio_profile_file" ]; then read -r studio_owner_profile < "$studio_profile_file" || true; fi
+    if [ "$studio_owner_profile" = personal ]; then export CANVAS_STUDIO_PROFILE=personal;
+    else export CANVAS_STUDIO_PROFILE=publishing; fi
+fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [ -x "$SCRIPT_DIR/canvas-studio" ]; then

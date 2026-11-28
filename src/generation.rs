@@ -25,7 +25,7 @@ pub(crate) fn state() -> Value {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
-    json!({"catalog":catalog(),"connections":{"kaggle_configured":config["kaggle_token"].as_str().is_some_and(|s|!s.is_empty())||std::env::var_os("KAGGLE_API_TOKEN").is_some()||home.join(".kaggle/access_token").exists()||home.join(".kaggle/kaggle.json").exists(),"kaggle_username":config["kaggle_username"].as_str().unwrap_or(""),"hf_configured":config["hf_token"].as_str().is_some_and(|s|!s.is_empty())||home.join(".cache/huggingface/token").exists(),"civitai_configured":config["civitai_token"].as_str().is_some_and(|s|!s.is_empty()),"cache_dir":config["cache_dir"].as_str().map(PathBuf::from).unwrap_or(root().join("models")),"tools_installed":python().is_ok()},"note":"Free weights do not mean unlimited free compute. Kaggle quota and GPU availability are controlled by your account."})
+    json!({"catalog":catalog(),"connections":{"kaggle_configured":config["kaggle_token"].as_str().is_some_and(|s|!s.is_empty())||std::env::var_os("KAGGLE_API_TOKEN").is_some()||home.join(".kaggle/access_token").exists()||home.join(".kaggle/kaggle.json").exists(),"kaggle_username":config["kaggle_username"].as_str().unwrap_or(""),"hf_configured":config["hf_token"].as_str().is_some_and(|s|!s.is_empty())||home.join(".cache/huggingface/token").exists(),"civitai_configured":config["civitai_token"].as_str().is_some_and(|s|!s.is_empty()),"cache_dir":config["cache_dir"].as_str().map(PathBuf::from).unwrap_or(root().join("models")),"tools_installed":python().is_ok(),"compute_backend":config["compute_backend"].as_str().unwrap_or("kaggle"),"modal_enabled":config["modal_enabled"]=="true","modal_authenticated":home.join(".modal.toml").is_file()||(std::env::var_os("MODAL_TOKEN_ID").is_some()&&std::env::var_os("MODAL_TOKEN_SECRET").is_some()),"modal_budget_usd":config["modal_budget_usd"].as_str().unwrap_or("0"),"modal_credit_month":config["modal_credit_month"].as_str().unwrap_or(""),"modal_credit_current":config["modal_credit_month"].as_str()==Some(&chrono::Utc::now().format("%Y-%m").to_string())},"note":"Free weights do not mean unlimited free compute. Kaggle quota and GPU availability are controlled by your account."})
 }
 pub(crate) fn python() -> Result<PathBuf, String> {
     if let Some(v) = std::env::var_os("CANVAS_STUDIO_AI_PYTHON") {
@@ -49,6 +49,10 @@ pub(crate) fn save_connections(v: Value) -> Result<(), String> {
         "hf_token",
         "civitai_token",
         "cache_dir",
+        "compute_backend",
+        "modal_enabled",
+        "modal_budget_usd",
+        "modal_credit_month",
     ];
     let mut config: Value = fs::read(root().join("connections.json"))
         .ok()
@@ -70,6 +74,32 @@ pub(crate) fn save_connections(v: Value) -> Result<(), String> {
                 || s.len() > 50)
         {
             return Err("Use your actual Kaggle username".into());
+        }
+        if k == "compute_backend" && !["modal", "kaggle"].contains(&s) {
+            return Err("Choose Modal or Kaggle".into());
+        }
+        if k == "modal_enabled" && !["true", "false"].contains(&s) {
+            return Err("Choose enabled or disabled".into());
+        }
+        if k == "modal_budget_usd"
+            && !s
+                .parse::<f64>()
+                .is_ok_and(|n| n.is_finite() && (0.0..=20.0).contains(&n))
+        {
+            return Err("Use a Modal credit allowance from 0 to US$20".into());
+        }
+        if k == "modal_credit_month"
+            && !s.is_empty()
+            && (s.len() != 7
+                || !s.bytes().enumerate().all(|(i, b)| {
+                    if i == 4 {
+                        b == b'-'
+                    } else {
+                        b.is_ascii_digit()
+                    }
+                }))
+        {
+            return Err("Use a YYYY-MM credit review month".into());
         }
         if k == "cache_dir" && !s.is_empty() {
             let path = Path::new(s);
@@ -543,6 +573,7 @@ pub(crate) fn start(project: &Project, revision: u64, mut value: Value) -> Resul
         "version_id",
         "file_name",
         "run_id",
+        "compute",
     ];
     if value
         .as_object()
@@ -558,6 +589,7 @@ pub(crate) fn start(project: &Project, revision: u64, mut value: Value) -> Resul
         .to_string();
     if ![
         "create",
+        "cancel_remote",
         "search",
         "register",
         "prepare",
@@ -647,7 +679,7 @@ pub(crate) fn start(project: &Project, revision: u64, mut value: Value) -> Resul
         &project.document_id,
         revision,
         mode,
-        operation == "create",
+        operation == "create" || operation == "cancel_remote",
         move |folder| {
             if let Some(bytes) = reference {
                 let path = folder.join("reference.png");

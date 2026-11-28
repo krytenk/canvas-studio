@@ -1,0 +1,109 @@
+"""No network, credentials, GPU or cloud storage. Exercise the paid-job boundary."""
+import copy,hashlib,json,os,sys,tempfile,types,unittest
+from pathlib import Path
+from unittest.mock import Mock,patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'generation'))
+import studio_ai as ai
+import studio_modal as transport
+import studio_modal_runtime as runtime
+
+class Pending(Exception):pass
+class ModalTests(unittest.TestCase):
+ def setUp(self):
+  self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+  self.env=patch.dict(os.environ,{'XDG_DATA_HOME':self.temp.name,'MODAL_TOKEN_ID':'offline-test-id','MODAL_TOKEN_SECRET':'offline-test-secret'});self.env.start();self.addCleanup(self.env.stop)
+  transport.write(transport.root()/'connections.json',{'modal_enabled':'true','modal_budget_usd':'20','modal_credit_month':transport.month()})
+  self.request={'document_id':'test-document','model_id':'SG161222/RealVisXL_V5.0','prompt':'An adult fashion editorial, evening dress, full coverage','compute':'modal'}
+  self.spec=ai.spec(self.request);self.folder=Path(self.temp.name)/'job';self.folder.mkdir()
+  self.call=Mock(object_id='fc-test-call')
+  self.modal=types.SimpleNamespace(Function=Mock(),FunctionCall=Mock(),exception=types.SimpleNamespace(TimeoutError=Pending))
+  self.modal.Function.from_name.return_value.spawn.return_value=self.call
+  self.modal.FunctionCall.from_id.return_value=self.call
+  self.sdk=patch.object(transport,'sdk',return_value=self.modal);self.sdk.start();self.addCleanup(self.sdk.stop)
+ def result(self,run_id):
+  data=transport.record(run_id,'test-document');content=b'PNG output fixture'
+  return {'nonce':data['nonce'],'content':content,'receipt':{'model':self.spec['model'],'output_sha256':hashlib.sha256(content).hexdigest()}}
+ def submit(self):return transport.submit(self.spec,self.folder,'test-document',lambda _:None)
+ def test_poll_and_resume_do_not_submit_twice(self):
+  run=self.submit();self.call.get.side_effect=[Pending(),self.result(run)]
+  out=transport.create({**self.request,'run_id':run},self.folder,ai.spec,lambda _:None)
+  self.assertEqual(out['compute'],'modal');self.assertTrue((self.folder/'frame.png').is_file())
+  self.modal.Function.from_name.return_value.spawn.assert_called_once()
+  self.assertEqual(transport.record(run,'test-document')['state'],'complete')
+ def test_repeat_submission_uses_the_same_local_intent(self):
+  self.assertEqual(self.submit(),self.submit());self.modal.Function.from_name.return_value.spawn.assert_called_once()
+ def test_ambiguous_submission_blocks_new_gpu_jobs(self):
+  self.modal.Function.from_name.return_value.spawn.side_effect=TimeoutError('response lost')
+  with self.assertRaisesRegex(ValueError,'not confirmed'):self.submit()
+  other=Path(self.temp.name)/'other';other.mkdir()
+  with self.assertRaisesRegex(ValueError,'needs attention'):transport.submit(self.spec,other,'another-document',lambda _:None)
+  self.modal.Function.from_name.return_value.spawn.assert_called_once()
+ def test_wrong_document_cannot_poll_or_cancel(self):
+  run=self.submit()
+  with self.assertRaisesRegex(ValueError,'another document'):transport.cancel(run,'someone-else')
+  self.modal.FunctionCall.from_id.assert_not_called()
+ def test_zero_or_stale_budget_never_calls_modal(self):
+  for changes in [{'modal_budget_usd':'0'},{'modal_credit_month':'2000-01'},{'modal_enabled':'false'},{'modal_budget_usd':'nan'}]:
+   current={'modal_enabled':'true','modal_budget_usd':'20','modal_credit_month':transport.month(),**changes};transport.write(transport.root()/'connections.json',current)
+   with self.assertRaises(ValueError):self.submit()
+  self.modal.Function.from_name.assert_not_called()
+ def test_active_job_and_conservative_total_reservations(self):
+  run=self.submit();data=transport.record(run,'test-document')
+  with self.assertRaisesRegex(ValueError,'needs attention'):transport.reserve('run-'+'b'*24,'other',self.spec)
+  data.update(state='complete',reserved_usd=20);transport.write(transport.record_path(run),data)
+  with self.assertRaisesRegex(ValueError,'reserved'):transport.reserve('run-'+'b'*24,'other',self.spec)
+ def test_hash_revision_nonce_and_empty_result_are_rejected(self):
+  run=self.submit();data=transport.record(run,'test-document')
+  for bad in ['hash','model','nonce','empty']:
+   value=copy.deepcopy(self.result(run))
+   if bad=='hash':value['content']+=b'tampered'
+   elif bad=='model':value['receipt']['model']['revision']='a'*40
+   elif bad=='nonce':value['nonce']='different'
+   else:value['content']=b''
+   with self.assertRaises(ValueError):transport.verify_result(value,data,self.folder)
+  self.assertFalse((self.folder/'frame.png').exists())
+ def test_cancel_terminates_remote_container_and_keeps_allowance(self):
+  run=self.submit();transport.cancel(run,'test-document')
+  self.call.cancel.assert_called_once_with(terminate_containers=True)
+  self.assertEqual(transport.record(run,'test-document')['reserved_usd'],2.5)
+ def test_payload_paths_are_portable_and_all_references_are_preserved(self):
+  model=copy.deepcopy(next(m for m in ai.catalog()['models'] if m['pipeline']=='WanVACEPipeline'))
+  spec={**self.spec,'model':model,'frames':9,'fps':8,'references':[]}
+  for i in range(2):
+   p=Path(self.temp.name)/f'private-reference-{i}.png';p.write_bytes(bytes([i+1])*5)
+   spec['references'].append({'path':str(p),'sha256':hashlib.sha256(p.read_bytes()).hexdigest()})
+  transport.submit(spec,self.folder,'test-document',lambda _:None)
+  sent,payloads,_=self.modal.Function.from_name.return_value.spawn.call_args.args
+  self.assertEqual(len(payloads),2);self.assertTrue(all(not str(r['path']).startswith(self.temp.name) for r in sent['references']))
+ def test_runtime_rejects_missing_or_modified_reference_set(self):
+  spec=copy.deepcopy(self.spec);spec['references']=[{'path':'reference.png','sha256':'a'*64}]
+  spec['model']=copy.deepcopy(next(m for m in ai.catalog()['models'] if m['pipeline']=='Flux2KleinPipeline'))
+  with self.assertRaisesRegex(ValueError,'incomplete'):runtime.infer_remote(spec,[],'b'*32)
+  with self.assertRaisesRegex(ValueError,'integrity'):runtime.infer_remote(spec,[b'wrong'],'b'*32)
+ def test_modal_gpu_selection_targets_larger_single_gpu_memory(self):
+  self.assertEqual(transport.gpu_for({'vram_gb':24}),'l40s')
+  self.assertEqual(transport.gpu_for({'vram_gb':48}),'a10080')
+  self.assertEqual(transport.gpu_for({'modal_gpu':'h100','vram_gb':80}),'h100')
+ def test_large_video_presets_cover_verified_original_weight_sizes(self):
+  for id in ('Wan-AI/Wan2.2-T2V-A14B-Diffusers','Wan-AI/Wan2.2-I2V-A14B-Diffusers'):
+   request={**self.request,'model_id':id}
+   if 'I2V' in id:
+    p=Path(self.temp.name)/'input.png';p.write_bytes(b'reference fixture');request['reference']=str(p)
+   spec=ai.spec(request)
+   self.assertGreaterEqual(spec['download_limit_gb'],118)
+   ai.validate(spec)
+ def test_authentication_failure_releases_only_an_unsubmitted_reservation(self):
+  class AuthError(Exception):pass
+  self.modal.exception.AuthError=AuthError
+  self.modal.Function.from_name.return_value.spawn.side_effect=AuthError('not signed in')
+  with self.assertRaisesRegex(ValueError,'no GPU job was submitted'):self.submit()
+  rows=[json.loads(p.read_text()) for p in (transport.root()/'runs').glob('run-*.json')]
+  self.assertEqual(rows[0]['state'],'not_submitted');self.assertEqual(rows[0]['reserved_usd'],0)
+  self.assertFalse((self.folder/'modal-intent.json').exists())
+ def test_invalid_reference_is_rejected_before_reservation_or_upload(self):
+  spec=copy.deepcopy(self.spec);spec['model']=copy.deepcopy(next(m for m in ai.catalog()['models'] if m['pipeline']=='Flux2KleinPipeline'))
+  spec['references']=[{'path':str(Path(self.temp.name)/'missing.png'),'sha256':'a'*64}]
+  with self.assertRaisesRegex(ValueError,'missing'):transport.submit(spec,self.folder,'test-document',lambda _:None)
+  self.assertEqual(list((transport.root()/'runs').glob('run-*.json')),[]);self.modal.Function.from_name.assert_not_called()
+
+if __name__=='__main__':unittest.main(verbosity=2)

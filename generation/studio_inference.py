@@ -27,7 +27,7 @@ def validate(s):
  if s['model']['task']=='video':
   if type(s.get('frames')) is not int or not 9<=s['frames']<=121 or s['frames']%4!=1:raise ValueError('Use 9–121 video frames, in the form 4n+1')
   if s.get('fps') not in (8,16,24):raise ValueError('Choose 8, 16 or 24 fps')
- if not 2<=float(s.get('download_limit_gb',20))<=100:raise ValueError('Set a 2–100 GB weight-download limit')
+ if not 2<=float(s.get('download_limit_gb',20))<=160:raise ValueError('Set a 2–160 GiB weight-download limit')
  for a in s.get('adapters',[]):
   if a.get('family')!=m['pipeline'] or not REPO.fullmatch(a.get('repository','')) or not re.fullmatch('[a-f0-9]{40}',a.get('revision','')) or not a.get('weight_name','').endswith('.safetensors') or '/' in a['weight_name']:raise ValueError('Choose a compatible pinned safetensors adapter')
  if reference_items(s) and m['pipeline'] not in REFERENCE_PIPELINES:raise ValueError('This recipe is text-only; choose an image-editing/image-to-video recipe for references')
@@ -197,6 +197,8 @@ def run(s,output_dir,cache_dir,progress=lambda v:None):
  options=dict(prompt=s['prompt'],width=s['width'],height=s['height'],num_inference_steps=s['steps'],guidance_scale=float(s['guidance']),generator=torch.Generator(device=generator_device(model,cuda)).manual_seed(s['seed']))
  import inspect
  params=inspect.signature(pipe.__call__).parameters
+ if model['pipeline'].startswith('QwenImage') and 'true_cfg_scale' in params:
+  options['true_cfg_scale']=float(s['guidance']);options['guidance_scale']=1.0
  if s.get('negative_prompt') and 'negative_prompt' in params:options['negative_prompt']=s['negative_prompt']
  options.update(reference_options(model,reference_images))
  if model['pipeline']=='WanVACEPipeline':options['conditioning_scale']=float(s.get('reference_strength',1))

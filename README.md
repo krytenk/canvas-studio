@@ -4,7 +4,7 @@ A standalone desktop editor for visual designs and printable documents, written
 in Rust with egui. Design and editing run locally, without an account,
 subscription or connected model service.
 
-Current development: **1.22.0**, with shared task-led Home screens, personal
+Current development: **1.23.0**, with shared task-led Home screens, personal
 Reference Desk research imports, imported fonts, rich paragraphs, portable
 projects, linked collections/CSV production, books, checked word searches and
 local browser editing. A 42-template / 95-page visual catalog includes editable
@@ -44,6 +44,12 @@ proportional resizing, alignment/distribution and keyboard nudges. Download all
 formats as a campaign bundle with the editable master and output manifest.
 
 ## Optional personal generation tools
+
+[Modal generation](docs/MODAL-GENERATION.md) adds private credit-backed larger-GPU
+image/video jobs with automatic delivery and an owner-reviewed allowance. Hugging
+Face/Civitai provide compatible weights; the official Modal SDK holds its credentials.
+The default publishing edition remains available without generation.
+
 
 The publishing profile hides generation and rejects generation requests.
 `CANVAS_STUDIO_PROFILE=personal ./run.sh` explicitly opens the existing optional

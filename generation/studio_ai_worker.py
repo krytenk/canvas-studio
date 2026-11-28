@@ -10,7 +10,13 @@ def run(w):
   p=subprocess.Popen([w.spec['python'],str(Path(__file__).with_name('studio_ai.py')),'--request',str(request),'--result',str(result)],stdin=subprocess.DEVNULL,stdout=output,stderr=subprocess.STDOUT,start_new_session=True);start=time.monotonic()
   try:
    while p.poll() is None:
-    if w.cancel.exists():raise Cancelled()
+    if w.cancel.exists():
+     try:remote=json.loads((folder/'workflow.json').read_text())
+     except (OSError,ValueError):remote={}
+     if remote.get('compute')=='modal' and remote.get('run_id'):
+      stopped=subprocess.run([w.spec['python'],str(Path(__file__).with_name('studio_modal.py')),'--cancel-run',remote['run_id'],'--document',w.spec['request']['document_id']],stdin=subprocess.DEVNULL,stdout=output,stderr=subprocess.STDOUT,timeout=30)
+      if stopped.returncode:raise ValueError('Modal cancellation could not be confirmed. Check the Modal dashboard; the GPU may still be running within its time limit.')
+     raise Cancelled()
     if time.monotonic()-start>7200:raise ValueError('Generation exceeded the local two-hour limit; project preserved')
     workflow={}
     try:workflow=json.loads((folder/'workflow.json').read_text())

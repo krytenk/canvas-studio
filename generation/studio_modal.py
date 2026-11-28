@@ -1,0 +1,148 @@
+"""Credit-bounded Modal transport. Credentials are resolved by Modal's SDK.
+No account token is returned, copied into a request or added to the document.
+"""
+import argparse,copy,datetime,fcntl,hashlib,importlib.util,json,os,re,secrets,time
+from contextlib import contextmanager
+from pathlib import Path
+from studio_inference import reference_items,reference_fingerprint,validate
+
+APP='canvas-studio-inference'
+RESERVE_USD=2.50 # Conservative local allowance, not an invoice measurement.
+FUNCTIONS={'l40s':'infer_l40s','a10080':'infer_a10080','h100':'infer_h100'}
+MAX_OUTPUT=128*1024*1024
+
+def month():return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m')
+def root():
+ path=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))/'canvas-studio/ai'
+ path.mkdir(parents=True,exist_ok=True);path.chmod(0o700);return path
+def write(path,value):
+ path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
+ temporary=path.with_name(path.name+'.tmp-'+str(os.getpid()));temporary.write_text(json.dumps(value));temporary.chmod(0o600);temporary.replace(path)
+def config():
+ path=root()/'connections.json';return json.loads(path.read_text()) if path.exists() else {}
+def state(settings=None):
+ s=config() if settings is None else settings
+ return {'modal_sdk_installed':importlib.util.find_spec('modal') is not None,
+  'modal_authenticated':(Path.home()/'.modal.toml').is_file() or bool(os.environ.get('MODAL_TOKEN_ID') and os.environ.get('MODAL_TOKEN_SECRET')),
+  'modal_enabled':s.get('modal_enabled')=='true',
+  'modal_budget_usd':s.get('modal_budget_usd','0'),
+  'modal_credit_month':s.get('modal_credit_month',''),
+  'modal_credit_current':s.get('modal_credit_month')==month()}
+@contextmanager
+def locked():
+ with (root()/'modal.lock').open('a') as lock:
+  fcntl.flock(lock,fcntl.LOCK_EX)
+  yield
+def record_path(run_id):
+ if not isinstance(run_id,str) or not re.fullmatch(r'run-[a-f0-9]{24}',run_id):raise ValueError('Invalid Modal run identity')
+ return root()/'runs'/(run_id+'.json')
+def record(run_id,document):
+ data=json.loads(record_path(run_id).read_text())
+ if data.get('compute')!='modal' or data.get('document_id')!=document:raise ValueError('This Modal run belongs to another document')
+ return data
+def gpu_for(model):
+ requested=model.get('modal_gpu')
+ if requested in FUNCTIONS:return requested
+ if model.get('pipeline') in ('StableDiffusionPipeline','StableDiffusionXLPipeline'):return 'l40s'
+ return 'a10080' if (model.get('vram_gb') or 80)>32 else 'l40s'
+def reserve(run_id,document,spec):
+ s=config()
+ if s.get('modal_enabled')!='true' or s.get('modal_credit_month')!=month():raise ValueError('Confirm this month’s Modal credits and zero spend limit in Connection settings first')
+ try:budget=float(s.get('modal_budget_usd','0'))
+ except ValueError:raise ValueError('Use a numeric Modal credit allowance') from None
+ if not 2.5<=budget<=20:raise ValueError('Use a Modal credit allowance from US$2.50 to US$20, within your verified credits')
+ with locked():
+  path=record_path(run_id)
+  if path.exists():return record(run_id,document)
+  rows=[]
+  for candidate in (root()/'runs').glob('run-*.json'):
+   row=json.loads(candidate.read_text())
+   if row.get('compute')=='modal':rows.append(row)
+  if any(r.get('state') in ('submitting','unconfirmed','running') for r in rows):raise ValueError('Another Modal job needs attention. Continue or cancel it before starting another GPU job')
+  used=sum(float(r.get('reserved_usd',RESERVE_USD)) for r in rows if r.get('credit_month')==month())
+  if used+RESERVE_USD>budget:raise ValueError('This month’s local Modal credit allowance has been reserved. Review actual remaining credits before changing it')
+  data={'compute':'modal','document_id':document,'model':spec['model'],'spec':spec,
+   'credit_month':month(),'reserved_usd':RESERVE_USD,'state':'submitting',
+   'nonce':secrets.token_hex(16),'gpu':gpu_for(spec['model']),'created_at':time.time()}
+  write(path,data);return data
+def sdk():
+ os.environ.setdefault('MODAL_PROFILE','canvas-studio')
+ try:import modal;return modal
+ except ImportError:raise ValueError('Install the Modal SDK with scripts/setup_generation.py first') from None
+def submit(spec,folder,document,progress):
+ validate(spec);folder=Path(folder)
+ # Stable local identity is written before the remote RPC; retry never spawns twice.
+ intent=folder/'modal-intent.json'
+ if intent.exists():run_id=json.loads(intent.read_text())['run_id'];return run_id
+ payloads=[];portable=copy.deepcopy(spec)
+ for location,digest in reference_items(spec):
+  source=Path(location)
+  if not source.is_file() or source.stat().st_size>25_000_000:raise ValueError('Reference image is missing or too large')
+  content=source.read_bytes()
+  if hashlib.sha256(content).hexdigest()!=digest:raise ValueError('Reference image changed before submission')
+  payloads.append(content)
+ portable.pop('reference',None);portable.pop('references',None)
+ if payloads:portable['references']=[{'path':f'reference-{i}.png','sha256':digest} for i,(_,digest) in enumerate(reference_items(spec))]
+ if not state()['modal_authenticated']:raise ValueError('Connect the official Modal SDK once before generating')
+ run_id='run-'+secrets.token_hex(12)
+ data=reserve(run_id,document,spec);write(intent,{'run_id':run_id})
+ progress({'phase':'Connecting to Modal','run_id':run_id,'compute':'modal','automatic':True})
+ try:
+  call=sdk().Function.from_name(APP,FUNCTIONS[data['gpu']]).spawn(portable,payloads,data['nonce'])
+  data.update(call_id=call.object_id,state='running');write(record_path(run_id),data)
+ except Exception as error:
+  no_submission=tuple(t for name in ('AuthError','NotFoundError') if isinstance((t:=getattr(sdk().exception,name,None)),type))
+  if no_submission and isinstance(error,no_submission):
+   data.update(state='not_submitted',reserved_usd=0);write(record_path(run_id),data);intent.unlink(missing_ok=True)
+   raise ValueError('Modal login or deployment needs setup. Reconnect the SDK or deploy the private worker, then choose Generate; no GPU job was submitted') from None
+  data['state']='unconfirmed';write(record_path(run_id),data)
+  raise ValueError('Modal submission was not confirmed. No automatic retry was made. Check the Modal app before starting another job') from None
+ return run_id
+def verify_result(result,data,folder):
+ if not isinstance(result,dict) or result.get('nonce')!=data['nonce']:raise ValueError('Modal result identity does not match this generation')
+ content=result.get('content');receipt=result.get('receipt',{});model=data['model']
+ if not isinstance(content,bytes) or not content or len(content)>MAX_OUTPUT:raise ValueError('Modal output is empty or exceeds the portable media limit')
+ if hashlib.sha256(content).hexdigest()!=receipt.get('output_sha256'):raise ValueError('Modal output failed its integrity check')
+ if any(receipt.get('model',{}).get(key)!=model.get(key) for key in ('id','revision','pipeline')):raise ValueError('Modal returned a different model revision')
+ refs=reference_items(data['spec']);actual=receipt.get('references',[])
+ if refs and ([r.get('sha256') for r in actual]!=[digest for _,digest in refs] or receipt.get('reference_set_sha256')!=reference_fingerprint(data['spec'])):raise ValueError('Modal result did not use the complete reference set')
+ folder=Path(folder);folder.mkdir(parents=True,exist_ok=True);name='frame.png' if model['task']=='image' else 'movie.mp4'
+ temporary=folder/(name+'.partial');temporary.write_bytes(content);temporary.replace(folder/name);write(folder/'receipt.json',receipt)
+ return {'task':model['task'],'model':model['id'],'receipt':receipt,'compute':'modal','downloaded':True}
+def create(v,folder,spec_factory,progress):
+ document=v['document_id'];run_id=v.get('run_id')
+ if not run_id:run_id=submit(spec_factory(v),folder,document,progress)
+ data=record(run_id,document)
+ if not data.get('call_id'):raise ValueError('Modal submission is unconfirmed. Check Modal before retrying; this action will not submit another GPU job')
+ modal=sdk();call=modal.FunctionCall.from_id(data['call_id']);began=time.monotonic()
+ while time.monotonic()-began<1800:
+  if (Path(folder)/'cancel').exists():cancel(run_id,document);raise ValueError('Modal generation cancelled')
+  progress({'phase':'Generating on Modal · '+data['gpu'],'run_id':run_id,'compute':'modal','automatic':True})
+  try:result=call.get(timeout=5)
+  except (TimeoutError,modal.exception.TimeoutError):continue
+  except Exception:
+   # A disconnect is not proof that the GPU stopped. Keep the reservation/identity.
+   raise ValueError('Modal needs attention. Continue this same generation or check/cancel it in Modal; no duplicate job was submitted') from None
+  out=verify_result(result,data,folder);data['state']='complete';write(record_path(run_id),data)
+  return {**out,'run_id':run_id,'automatic':True,'url':'https://modal.com/apps'}
+ raise ValueError('Modal is still working. Continue this same generation or stop it in Modal')
+def cancel(run_id,document):
+ data=record(run_id,document)
+ if not data.get('call_id'):raise ValueError('Submission was unconfirmed; stop the job from the Modal dashboard')
+ sdk().FunctionCall.from_id(data['call_id']).cancel(terminate_containers=True)
+ data['state']='cancelled';write(record_path(run_id),data);return {'cancelled':True}
+def status(run_id,document):
+ data=record(run_id,document)
+ if data['state'] in ('complete','cancelled','not_submitted'):remote=data['state']
+ elif not data.get('call_id'):remote='unconfirmed'
+ else:
+  modal=sdk()
+  try:modal.FunctionCall.from_id(data['call_id']).get(timeout=0);remote='complete'
+  except (TimeoutError,modal.exception.TimeoutError):remote='running'
+  except Exception:remote='needs_attention'
+ return {'compute':'modal','run_id':run_id,'remote_state':remote}
+
+if __name__=='__main__':
+ parser=argparse.ArgumentParser();parser.add_argument('--cancel-run',required=True);parser.add_argument('--document',required=True);args=parser.parse_args()
+ try:cancel(args.cancel_run,args.document)
+ except Exception:raise SystemExit('Modal cancellation could not be confirmed; check the Modal dashboard') from None
