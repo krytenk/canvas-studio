@@ -5,7 +5,8 @@
 - Add a durable one-shot-at-a-time Modal queue with shared character direction, pinned model revision, fixed references/settings and optional seed variation, in desktop/browser and the existing MCP.
 - Add pause-after-shot, explicit resume/recovery, stop/cancellation and a bounded per-series allowance checked before each new submission. Completed work remains usable independently.
 - Show current local allowance and actionable errors; accept the reviewed US$23 allowance while preserving monthly/account controls. Older running 1.23 processes must be reopened.
-- Test sequential delivery, whole-list validation, budget stops, saved-reference recovery and duplicate prevention through the real app with an isolated SDK fixture.
+- Test sequential delivery, whole-list validation, budget stops, saved-reference recovery, missing-history refusal and duplicate prevention through the real app with an isolated SDK fixture.
+- Real batches delivered two FLUX reference images and two Wan reference clips with verified import/reopening. Both second shots reused their loaded models with zero loading time; see the scoped live batch acceptance.
 
 ## 1.24.0 - Faster personal Modal generation
 

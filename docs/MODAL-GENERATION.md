@@ -123,7 +123,7 @@ distinction; metadata is not proof of quality, licensing or content behaviour.
 ## Acceptance status
 
 Local checks on 28 November 2026 passed 108 Rust engine tests, 36 existing
-generation tests, 20 Modal transport tests and 10 model-cache tests. Native startup and creation/video
+generation tests, 22 Modal transport tests and 10 model-cache tests. Native startup and creation/video
 navigation were checked at 1280×900 and 1024×680.
 
 Provider-independent tests cover the budget, monthly-review guard, single active
