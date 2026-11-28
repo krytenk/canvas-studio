@@ -77,7 +77,10 @@ measurement and distinguish it from cached requests.
 
 The [1.23 baseline](MODAL-GPU-ACCEPTANCE.md) took approximately 240 seconds for a
 Qwen image and 651 seconds for Wan reference video, including cold downloads.
-Live 1.24 measurements will be recorded separately after GPU acceptance.
+The [1.24 live speed acceptance](MODAL-SPEED-ACCEPTANCE.md) measured 164 seconds
+for the cached-files image, 237 seconds for cached-files video and 168 seconds
+for an immediate video with the pipeline still loaded. Matching-settings outputs
+were byte-identical to the baseline; the changed-seed warm video was fresh.
 
 This cache targets base-model loading. Existing adapter downloads and optional
 output-classifier loading retain their existing paths. New model revisions can

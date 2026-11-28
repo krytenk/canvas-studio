@@ -134,3 +134,6 @@ Real Qwen image and Wan reference-video calls subsequently passed on A100 80 GB
 and H100 80 GB respectively. See the separate [live GPU acceptance report](MODAL-GPU-ACCEPTANCE.md)
 for device receipts, timing, output hashes, cancellation and scope. Offline fixtures
 remain distinct from evidence of cloud execution.
+
+The [1.24 speed acceptance](MODAL-SPEED-ACCEPTANCE.md) separately verifies cached
+weights, loaded-pipeline reuse, unchanged quality settings and scale-to-zero.

@@ -51,6 +51,9 @@ Face/Civitai provide compatible weights; the official Modal SDK holds its creden
 Real Qwen image and Wan reference-video calls passed the scoped [Modal GPU checks](docs/MODAL-GPU-ACCEPTANCE.md).
 The 1.24 [cache workflow](docs/MODAL-PERFORMANCE.md) prepares base weights on CPU,
 keeps a bounded model-only cache and briefly reuses a loaded pipeline.
+Measured image wait fell from 240 to 164 seconds; video from 651 to 237 seconds,
+or 168 seconds on immediate loaded-model reuse. See the scoped
+[speed acceptance report](docs/MODAL-SPEED-ACCEPTANCE.md), including first-fill costs.
 The default publishing edition remains available without generation.
 
 

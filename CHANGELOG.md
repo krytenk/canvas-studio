@@ -5,7 +5,8 @@
 - Prepare pinned base weights on a CPU worker before allocating a GPU; persist model files in a bounded 256 GiB cache within the verified included-storage allowance.
 - Reuse one loaded pipeline during a short idle window, with no warm minimum; rebuild on model/precision/adapter changes and invalidate failed sampling state.
 - Resume/cancel CPU and GPU stages independently under one creation identity, retaining duplicate-submission protection and older call-record support.
-- Add cache capacity, eviction, corruption/path, fresh prompt/reference, failure and two-stage transport checks. Live timing comparisons are recorded after acceptance.
+- Add cache capacity, eviction, corruption/path, fresh prompt/reference, failure and two-stage transport checks. Reconcile verified completed calls without clearing uncertain reservations.
+- Real unchanged-settings tests reduced image wait from 240 to 164 seconds and video from 651 to 237 seconds. Immediate loaded-pipeline video finished in 168 seconds with zero model-loading time; all workers subsequently scaled to zero. See the scoped speed acceptance report.
 
 ## 1.23.0 - Personal Modal generation adapter
 
