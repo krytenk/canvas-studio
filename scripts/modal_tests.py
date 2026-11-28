@@ -55,6 +55,14 @@ class ModalTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,'needs attention'):transport.reserve('run-'+'b'*24,'other',self.spec)
   data.update(state='complete',reserved_usd=20);transport.write(transport.record_path(run),data)
   with self.assertRaisesRegex(ValueError,'reserved'):transport.reserve('run-'+'b'*24,'other',self.spec)
+ def test_credit_status_accepts_reviewed_23_and_explains_zero_allowance(self):
+  transport.write(transport.root()/'connections.json',{'modal_enabled':'true','modal_budget_usd':'23','modal_credit_month':transport.month()})
+  status=transport.credit_status();self.assertTrue(status['ready']);self.assertEqual(status['available_usd'],23)
+  transport.write(transport.root()/'connections.json',{'modal_enabled':'true','modal_budget_usd':'0','modal_credit_month':transport.month()})
+  self.assertIn('does not buy credits',transport.credit_status()['reason']);self.modal.Function.from_name.assert_not_called()
+ def test_batch_revision_is_checked_before_any_cloud_submission(self):
+  with self.assertRaisesRegex(ValueError,'revision changed'):ai.spec({**self.request,'expected_model_revision':'different'})
+  self.modal.Function.from_name.assert_not_called()
  def test_hash_revision_nonce_and_empty_result_are_rejected(self):
   run=self.submit();data=transport.record(run,'test-document')
   for bad in ['hash','model','nonce','empty']:

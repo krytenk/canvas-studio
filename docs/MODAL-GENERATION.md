@@ -5,6 +5,8 @@ their paid generation services are not used. Canvas Studio's normal workflow is
 still **choose a model, write a prompt, add photos where supported, Generate**.
 The existing worker delivers the result and Use opens the design or video editor.
 
+Use [Create a series](BATCH-GENERATION.md) for sequential image/video batches with shared references and a separate local series allowance.
+
 See [model caching and performance](MODAL-PERFORMANCE.md) for the CPU preparation,
 256 GiB private weights cache and short loaded-model reuse window.
 

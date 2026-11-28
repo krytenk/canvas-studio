@@ -3,6 +3,14 @@ use super::*;
 use serde_json::{json, Value};
 pub(crate) struct GenerationUi {
     pub(crate) task: String,
+    series: bool,
+    shots: String,
+    series_name: String,
+    series_budget: f64,
+    vary_seed: bool,
+    batches: Vec<Value>,
+    batch_budgets: std::collections::BTreeMap<String, f64>,
+    credits: Value,
     model: String,
     prompt: String,
     negative: String,
@@ -52,6 +60,14 @@ impl Default for GenerationUi {
     fn default() -> Self {
         Self {
             task: "image".into(),
+            series: false,
+            shots: String::new(),
+            series_name: "Influencer series".into(),
+            series_budget: 5.,
+            vary_seed: false,
+            batches: Vec::new(),
+            batch_budgets: Default::default(),
+            credits: json!({}),
             model: "SG161222/RealVisXL_V5.0".into(),
             prompt: String::new(),
             negative: "watermark, distorted hands, unreadable text".into(),
@@ -242,6 +258,15 @@ impl CanvasStudioApp {
                 .as_array()
                 .cloned()
                 .unwrap_or_default();
+            self.generation_ui.batches = crate::generation_batch::list(&self.project.document_id)
+                .ok()
+                .and_then(|v| v["batches"].as_array().cloned())
+                .unwrap_or_default();
+            if self.generation_ui.compute == "modal" {
+                if let Ok(c) = crate::generation::credits() {
+                    self.generation_ui.credits = c;
+                }
+            }
             self.generation_ui.poll = now;
         }
         ui.ctx()
@@ -262,7 +287,10 @@ impl CanvasStudioApp {
         } else {
             kaggle_connected
         };
-        let busy = self.generation_ui.jobs.iter().any(|j| {
+        let busy = self.generation_ui.batches.iter().any(|b| {
+            ["running", "pause_requested", "stop_requested"]
+                .contains(&b["state"].as_str().unwrap_or(""))
+        }) || self.generation_ui.jobs.iter().any(|j| {
             j["state"] == "running"
                 && ["ai_image", "ai_video"].contains(&j["mode"].as_str().unwrap_or(""))
         });
@@ -304,6 +332,15 @@ impl CanvasStudioApp {
                     });
                 });
             }
+            ui.add_space(12.);ui.collapsing("Create a series",|ui|{
+                ui.checkbox(&mut self.generation_ui.series,"Generate a shot list, one after another");
+                ui.small("The prompt above describes your shared character and style. Use the same reference photos for stronger consistency. Text-only models cannot lock identity.");
+                ui.label("Series name");ui.text_edit_singleline(&mut self.generation_ui.series_name);
+                ui.label("One shot per line · up to 8");ui.add(egui::TextEdit::multiline(&mut self.generation_ui.shots).desired_rows(4).desired_width(f32::INFINITY));
+                ui.horizontal(|ui|{ui.label("Series allowance · US$");ui.add(egui::DragValue::new(&mut self.generation_ui.series_budget).range(2.5..=10.).speed(0.5));});
+                ui.checkbox(&mut self.generation_ui.vary_seed,"Vary the seed for each shot");
+                ui.small("Uses existing free credits. Pauses on errors or insufficient allowance. Keep the app engine running; Resume recovers saved progress.");
+            });
             ui.add_space(12.);ui.collapsing("More options",|ui|{
                 ui.label("Recommended settings are already selected.");
                 ui.label("Negative prompt");ui.text_edit_multiline(&mut self.generation_ui.negative);
@@ -321,9 +358,11 @@ impl CanvasStudioApp {
             });
             if model["commercial"]=="research" && self.generation_ui.commercial {ui.small("This model is for personal research. Choose a commercial model or change project use in More options.");}
             ui.add_space(12.);let photos_ready=model["reference_required"]!=true || self.generation_ui.reference || !self.generation_ui.reference_ids.is_empty() && self.generation_ui.reference_ids.len()<=maximum;
-            let valid=connected && !busy && photos_ready && !self.generation_ui.prompt.trim().is_empty() && model["runnable"]==true;
-            if ui.add_enabled(valid,egui::Button::new(RichText::new(if busy{"Generating…"}else{"Generate"}).size(19.).strong().color(Color32::from_rgb(21,59,45))).fill(Color32::from_rgb(198,229,201)).min_size(egui::vec2(220.,48.))).clicked(){self.generation_action(self.generation_request("create"));}
+            let valid=connected && (self.generation_ui.compute!="modal" || self.generation_ui.credits["ready"]!=false) && !busy && photos_ready && !self.generation_ui.prompt.trim().is_empty() && model["runnable"]==true;
+            if ui.add_enabled(valid,egui::Button::new(RichText::new(if busy{"Generating…"}else if self.generation_ui.series{"Generate series"}else{"Generate"}).size(19.).strong().color(Color32::from_rgb(21,59,45))).fill(Color32::from_rgb(198,229,201)).min_size(egui::vec2(220.,48.))).clicked(){if self.generation_ui.series {let request=json!({"operation":"create","name":self.generation_ui.series_name,"shots":self.generation_ui.shots.lines().map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>(),"budget_usd":self.generation_ui.series_budget,"vary_seed":self.generation_ui.vary_seed,"request":self.generation_request("create")});match crate::generation_batch::action(&self.project,self.document_revision,&request){Ok(_)=>{self.generation_ui.poll=0.;self.status_banner="Series started · one shot at a time".into();},Err(e)=>self.status_banner=e}}else{self.generation_action(self.generation_request("create"));}}
             ui.small(if connected{if self.generation_ui.compute=="modal"{"Modal runs in the background. Your finished creation appears here automatically."}else{"Kaggle runs in the background. Your finished creation appears here automatically."}}else{"Connect your GPU service once below to get started."});
+            if self.generation_ui.compute=="modal" {let c=&self.generation_ui.credits;if c["ready"]==true{ui.small(format!("Local allowance: US${:.2} available · US$2.50 provisionally needed per shot",c["available_usd"].as_f64().unwrap_or(0.)));}else if let Some(reason)=c["reason"].as_str(){ui.label(reason);}}
+            for b in self.generation_ui.batches.clone(){ui.push_id(b["id"].to_string(),|ui|{ui.group(|ui|{ui.strong(format!("{} · {}/{}",b["name"].as_str().unwrap_or("Series"),b["shots"].as_array().unwrap().iter().filter(|s|s["state"]=="complete").count(),b["shots"].as_array().unwrap().len()));ui.label(b["message"].as_str().unwrap_or(""));let cap=self.generation_ui.batch_budgets.entry(b["id"].as_str().unwrap_or("").into()).or_insert(b["budget_usd"].as_f64().unwrap_or(5.));if ["paused","needs_attention"].contains(&b["state"].as_str().unwrap_or("")){ui.horizontal(|ui|{ui.label("Series allowance · US$");ui.add(egui::DragValue::new(cap).range(2.5..=10.).speed(0.5));});ui.small("Review free credits before changing this allowance.");}let cap=*cap;let actions=match b["state"].as_str().unwrap_or(""){"running"=>vec![("pause","Pause after this shot"),("stop","Stop series")],"paused"|"needs_attention"=>vec![("resume","Resume series"),("stop","Stop series")],_=>vec![]};ui.horizontal_wrapped(|ui|{for (op,label) in actions{if ui.button(label).clicked(){match crate::generation_batch::action(&self.project,self.document_revision,&json!({"operation":op,"id":b["id"],"budget_usd":cap})){Ok(_)=>self.generation_ui.poll=0.,Err(e)=>self.status_banner=e}}}});ui.collapsing("Shot list",|ui|{for (i,s) in b["shots"].as_array().unwrap().iter().enumerate(){ui.label(format!("{}. {} · {}",i+1,s["direction"].as_str().unwrap_or(""),s["state"].as_str().unwrap_or("")));}});});});}
             ui.add_space(20.);ui.heading("Your creations");
             let creations=self.generation_ui.jobs.clone().into_iter().filter(|j|["ai_image","ai_video"].contains(&j["mode"].as_str().unwrap_or(""))).collect::<Vec<_>>();
             if creations.is_empty(){ui.label("Your next creation starts with an idea.");}

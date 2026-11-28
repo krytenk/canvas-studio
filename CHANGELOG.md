@@ -1,5 +1,12 @@
 # Changes
 
+## 1.25.0 - Sequential influencer image and video series
+
+- Add a durable one-shot-at-a-time Modal queue with shared character direction, pinned model revision, fixed references/settings and optional seed variation, in desktop/browser and the existing MCP.
+- Add pause-after-shot, explicit resume/recovery, stop/cancellation and a bounded per-series allowance checked before each new submission. Completed work remains usable independently.
+- Show current local allowance and actionable errors; accept the reviewed US$23 allowance while preserving monthly/account controls. Older running 1.23 processes must be reopened.
+- Test sequential delivery, whole-list validation, budget stops, saved-reference recovery and duplicate prevention through the real app with an isolated SDK fixture.
+
 ## 1.24.0 - Faster personal Modal generation
 
 - Prepare pinned base weights on a CPU worker before allocating a GPU; persist model files in a bounded 256 GiB cache within the verified included-storage allowance.

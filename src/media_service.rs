@@ -168,6 +168,16 @@ pub(crate) fn begin_generation(
     remote: bool,
     task: impl FnOnce(&Path) -> Result<Value, String> + Send + 'static,
 ) -> Result<String, String> {
+    begin_generation_id(doc, revision, mode, remote, None, task)
+}
+pub(crate) fn begin_generation_id(
+    doc: &str,
+    revision: u64,
+    mode: &str,
+    remote: bool,
+    identity: Option<&str>,
+    task: impl FnOnce(&Path) -> Result<Value, String> + Send + 'static,
+) -> Result<String, String> {
     let counter = if remote { &REMOTE_GENERATIONS } else { &ACTIVE };
     if storage_bytes(&crate::media_store::root().join("jobs")) > 1024 * 1024 * 1024 {
         return Err("Render history exceeds 1 GiB. Save any movies you need, then clear finished tasks in Video or Generate studio".into());
@@ -181,7 +191,9 @@ pub(crate) fn begin_generation(
         }
         .into());
     }
-    let id = generate_document_id();
+    let id = identity
+        .map(str::to_string)
+        .unwrap_or_else(generate_document_id);
     let folder = match id_path(&id) {
         Ok(p) => p,
         Err(e) => {
@@ -429,6 +441,9 @@ fn check_graphic(p: &Project) -> Result<(), String> {
             .join("; "));
     }
     Ok(())
+}
+pub(crate) fn job_exists(id: &str) -> Result<bool, String> {
+    Ok(id_path(id)?.exists())
 }
 pub fn status(id: &str, doc: &str) -> Result<Value, String> {
     let folder = id_path(id)?;

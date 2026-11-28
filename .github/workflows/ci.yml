@@ -71,6 +71,7 @@ jobs:
           .ui-venv/bin/python scripts/native_mockup_smoke.py --binary target/release/canvas-studio
       - name: Exercise generation notebooks, model guards and browser studio
         run: |
+          .ui-venv/bin/python scripts/batch_generation_smoke.py --binary target/release/canvas-studio --chrome chromium
           .ui-venv/bin/python scripts/modal_smoke.py --binary target/release/canvas-studio --chrome chromium
           .ui-venv/bin/python scripts/modal_tests.py
           .ui-venv/bin/python scripts/model_cache_tests.py

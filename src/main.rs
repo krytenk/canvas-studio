@@ -12,6 +12,7 @@ mod canvas_view;
 mod document_ops;
 mod exporter;
 mod generation;
+mod generation_batch;
 mod generation_ui;
 mod imported_fonts;
 mod layout_commands;

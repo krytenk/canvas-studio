@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from studio_inference import validate,run as infer,REPO,select_files,reference_items,reference_fingerprint
 HERE=Path(__file__).resolve().parent
-VERSION='1.24.0';KAGGLE_VERSION='2.2.5'
+VERSION='1.25.0';KAGGLE_VERSION='2.2.5'
 def root():
  p=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))/'canvas-studio/ai';p.mkdir(parents=True,exist_ok=True);p.chmod(0o700);return p
 def write(path,value):
@@ -134,6 +134,7 @@ def register(v):
 def spec(v):
  data=catalog();model=next((m for m in data['models'] if m['id']==v.get('model_id')),None)
  if not model:raise ValueError('Select a reviewed model from the catalog')
+ if v.get('expected_model_revision') and model.get('revision')!=v['expected_model_revision']:raise ValueError('The batch model revision changed. Start a reviewed new series instead of mixing model versions.')
  result={'model':model,'prompt':v.get('prompt',''),'negative_prompt':v.get('negative_prompt',''),'width':v.get('width',model.get('default_width',768)),'height':v.get('height',model.get('default_height',448 if model['task']=='video' else 1024)),'steps':v.get('steps',model['steps']),'guidance':v.get('guidance',model['guidance']),'seed':v.get('seed',20261127),'precision':v.get('precision',model.get('preferred_precision','fp16')),'quantization':v.get('quantization','none'),'offload':v.get('offload',True),'device':v.get('device','cuda'),'content_mode':v.get('content_mode','flexible'),'use':v.get('use','commercial'),'license_acknowledged':bool(v.get('license_acknowledged')),'download_limit_gb':v.get('download_limit_gb',model.get('recommended_download_limit_gb',20)),'frames':v.get('frames',model.get('default_frames',33)),'fps':v.get('fps',model.get('default_fps',8)),'adapters':[]}
  if v.get('adapter'):
   a=next((a for a in data['adapters'] if a['id']==v['adapter']),None)
@@ -381,6 +382,13 @@ def create(v,folder,progress=lambda value:None):
 
 def execute(v,folder,progress=lambda value:None):
  action=v.get('operation');folder=Path(folder)
+ if action=='credit_status':
+  from studio_modal import credit_status
+  return credit_status()
+ if action=='validate':
+  s=spec(v)
+  from studio_modal import credit_status
+  return {'model_revision':s['model']['revision'],'task':s['model']['task'],'credit_status':credit_status()}
  if action=='create':return create(v,folder,progress)
  if action=='cancel_remote':
   from studio_modal import cancel

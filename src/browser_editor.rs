@@ -877,6 +877,11 @@ fn route(req: &Request, s: &mut Session) -> Result<Response, String> {
                 crate::generation::reference_sets(),
                 s.revision,
             )),
+            "/api/ai/batches" => Ok(Response::value(
+                crate::generation_batch::list(&s.project.document_id)?,
+                s.revision,
+            )),
+            "/api/ai/credits" => Ok(Response::value(crate::generation::credits()?, s.revision)),
             "/api/ai/state" => Ok(Response::value(crate::generation::state(), s.revision)),
             "/api/ai/reference" => Ok(Response::bytes(
                 "image/png",
@@ -1188,6 +1193,13 @@ fn route(req: &Request, s: &mut Session) -> Result<Response, String> {
             let v: Value = serde_json::from_slice(&req.body).map_err(|e| e.to_string())?;
             crate::generation::save_connections(v)?;
             return Ok(Response::value(crate::generation::state(), s.revision));
+        }
+        "/api/ai/batch" => {
+            let v: Value = serde_json::from_slice(&req.body).map_err(|e| e.to_string())?;
+            return Ok(Response::value(
+                crate::generation_batch::action(&s.project, s.revision, &v)?,
+                s.revision,
+            ));
         }
         "/api/ai/action" => {
             let v: Value = serde_json::from_slice(&req.body).map_err(|e| e.to_string())?;

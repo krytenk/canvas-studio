@@ -62,22 +62,29 @@ def allowance_charge(row,fallback_end=None):
   return min(reserved,float(((Decimal(str(elapsed))+90)*Decimal('0.002')).quantize(Decimal('.01'),rounding=ROUND_CEILING)))
  except (TypeError,ValueError,KeyError):return reserved
 
-def reserve(run_id,document,spec):
- s=config()
- if s.get('modal_enabled')!='true' or s.get('modal_credit_month')!=month():raise ValueError('Confirm this month’s Modal credits and zero spend limit in Connection settings first')
+def credit_status(settings=None):
+ s=config() if settings is None else settings
  try:budget=float(s.get('modal_budget_usd','0'))
- except ValueError:raise ValueError('Use a numeric Modal credit allowance') from None
- if not 2.5<=budget<=25:raise ValueError('Use a Modal credit allowance from US$2.50 to US$25, within your verified credits')
+ except (ValueError,TypeError):budget=0
+ reason=''
+ if s.get('modal_enabled')!='true':reason='Enable your connected Modal service in Connection settings.'
+ elif s.get('modal_credit_month')!=month():reason='Review this month’s free credits and zero spend limit in Connection settings.'
+ elif not math.isfinite(budget) or not 2.5<=budget<=25:reason='Set a local Modal allowance of US$2.50–25 in Connection settings. This allocates existing credits; it does not buy credits.'
+ rows=[]
+ for candidate in (root()/'runs').glob('run-*.json'):
+  row=json.loads(candidate.read_text())
+  if row.get('compute')=='modal':rows.append((row,candidate.stat().st_mtime))
+ used=round(sum(allowance_charge(r,end) for r,end in rows if r.get('credit_month')==month()),2)
+ if not reason and any(r.get('state') in ('submitting','unconfirmed','running') for r,_ in rows):reason='Another Modal job needs attention. Continue or cancel it before starting another GPU job.'
+ available=round(max(0,budget-used),2) if math.isfinite(budget) else 0
+ if not reason and available<RESERVE_USD:reason=f'Local allowance is already reserved; US${available:.2f} available; the next job needs a provisional US$2.50. Review actual free credits before changing the allowance.'
+ return {'ready':not reason,'reason':reason,'allowance_usd':budget if math.isfinite(budget) else 0,'committed_usd':used,'available_usd':available,'next_reservation_usd':RESERVE_USD,'estimated_not_invoice':True}
+def reserve(run_id,document,spec):
  with locked():
   path=record_path(run_id)
   if path.exists():return record(run_id,document)
-  rows=[]
-  for candidate in (root()/'runs').glob('run-*.json'):
-   row=json.loads(candidate.read_text())
-   if row.get('compute')=='modal':rows.append((row,candidate.stat().st_mtime))
-  if any(r.get('state') in ('submitting','unconfirmed','running') for r,_ in rows):raise ValueError('Another Modal job needs attention. Continue or cancel it before starting another GPU job')
-  used=sum(allowance_charge(r,end) for r,end in rows if r.get('credit_month')==month())
-  if used+RESERVE_USD>budget:raise ValueError('This month’s local Modal credit allowance has been reserved. Review actual remaining credits before changing it')
+  status=credit_status()
+  if not status['ready']:raise ValueError(status['reason'])
   data={'compute':'modal','document_id':document,'model':spec['model'],'spec':spec,
    'credit_month':month(),'reserved_usd':RESERVE_USD,'state':'submitting',
    'nonce':secrets.token_hex(16),'gpu':gpu_for(spec['model']),'created_at':time.time()}
@@ -166,7 +173,7 @@ def create(v,folder,spec_factory,progress):
    data['preparation']=result;write(record_path(run_id),data)
    data=start_gpu(run_id,document);continue
   out=verify_result(result,data,folder);data['state']='complete';data.setdefault('completed_at',time.time());write(record_path(run_id),data)
-  return {**out,'preparation':data.get('preparation'),'run_id':run_id,'automatic':True,'url':'https://modal.com/apps'}
+  return {**out,'allowance_usd':allowance_charge(data),'preparation':data.get('preparation'),'run_id':run_id,'automatic':True,'url':'https://modal.com/apps'}
  raise ValueError('Modal is still working. Continue this same generation or stop it in Modal')
 def cancel(run_id,document):
  data=record(run_id,document)

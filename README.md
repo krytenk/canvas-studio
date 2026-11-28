@@ -4,7 +4,7 @@ A standalone desktop editor for visual designs and printable documents, written
 in Rust with egui. Design and editing run locally, without an account,
 subscription or connected model service.
 
-Current development: **1.24.0**, with shared task-led Home screens, personal
+Current development: **1.25.0**, with shared task-led Home screens, personal
 Reference Desk research imports, imported fonts, rich paragraphs, portable
 projects, linked collections/CSV production, books, checked word searches and
 local browser editing. A 42-template / 95-page visual catalog includes editable
@@ -54,6 +54,7 @@ keeps a bounded model-only cache and briefly reuses a loaded pipeline.
 Measured image wait fell from 240 to 164 seconds; video from 651 to 237 seconds,
 or 168 seconds on immediate loaded-model reuse. See the scoped
 [speed acceptance report](docs/MODAL-SPEED-ACCEPTANCE.md), including first-fill costs.
+[Create a series](docs/BATCH-GENERATION.md) queues up to eight shots with shared references, pause/resume and per-shot credit checks. The desktop and browser use the same saved queue.
 The default publishing edition remains available without generation.
 
 

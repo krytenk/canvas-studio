@@ -27,6 +27,11 @@ pub(crate) fn state() -> Value {
         .unwrap_or_default();
     json!({"catalog":catalog(),"connections":{"kaggle_configured":config["kaggle_token"].as_str().is_some_and(|s|!s.is_empty())||std::env::var_os("KAGGLE_API_TOKEN").is_some()||home.join(".kaggle/access_token").exists()||home.join(".kaggle/kaggle.json").exists(),"kaggle_username":config["kaggle_username"].as_str().unwrap_or(""),"hf_configured":config["hf_token"].as_str().is_some_and(|s|!s.is_empty())||home.join(".cache/huggingface/token").exists(),"civitai_configured":config["civitai_token"].as_str().is_some_and(|s|!s.is_empty()),"cache_dir":config["cache_dir"].as_str().map(PathBuf::from).unwrap_or(root().join("models")),"tools_installed":python().is_ok(),"compute_backend":config["compute_backend"].as_str().unwrap_or("kaggle"),"modal_enabled":config["modal_enabled"]=="true","modal_authenticated":home.join(".modal.toml").is_file()||(std::env::var_os("MODAL_TOKEN_ID").is_some()&&std::env::var_os("MODAL_TOKEN_SECRET").is_some()),"modal_budget_usd":config["modal_budget_usd"].as_str().unwrap_or("0"),"modal_credit_month":config["modal_credit_month"].as_str().unwrap_or(""),"modal_credit_current":config["modal_credit_month"].as_str()==Some(&chrono::Utc::now().format("%Y-%m").to_string())},"note":"Free weights do not mean unlimited free compute. Kaggle quota and GPU availability are controlled by your account."})
 }
+pub(crate) fn credits() -> Result<Value, String> {
+    crate::media_service::sync_worker(
+        json!({"op":"ai","request":{"operation":"credit_status"},"python":python()?}),
+    )
+}
 pub(crate) fn python() -> Result<PathBuf, String> {
     if let Some(v) = std::env::var_os("CANVAS_STUDIO_AI_PYTHON") {
         let p = PathBuf::from(v);
@@ -532,7 +537,20 @@ mod reference_tests {
         assert!(!reference_dir(&document).unwrap().exists());
     }
 }
-pub(crate) fn start(project: &Project, revision: u64, mut value: Value) -> Result<String, String> {
+pub(crate) fn start(project: &Project, revision: u64, value: Value) -> Result<String, String> {
+    if value["operation"] == "create" && crate::generation_batch::active()? {
+        return Err(
+            "A series is running. Pause it before starting an individual generation".into(),
+        );
+    }
+    start_identified(project, revision, value, None)
+}
+pub(crate) fn start_identified(
+    project: &Project,
+    revision: u64,
+    mut value: Value,
+    identity: Option<&str>,
+) -> Result<String, String> {
     if !crate::workflows::generation_available() {
         return Err("Generation is disabled in the publishing profile".into());
     }
@@ -574,6 +592,7 @@ pub(crate) fn start(project: &Project, revision: u64, mut value: Value) -> Resul
         "file_name",
         "run_id",
         "compute",
+        "expected_model_revision",
     ];
     if value
         .as_object()
@@ -675,11 +694,12 @@ pub(crate) fn start(project: &Project, revision: u64, mut value: Value) -> Resul
     };
     let snapshot = project.clone();
     value["document_id"] = json!(project.document_id);
-    crate::media_service::begin_generation(
+    crate::media_service::begin_generation_id(
         &project.document_id,
         revision,
         mode,
         operation == "create" || operation == "cancel_remote",
+        identity,
         move |folder| {
             if let Some(bytes) = reference {
                 let path = folder.join("reference.png");
