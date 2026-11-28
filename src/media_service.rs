@@ -564,6 +564,9 @@ pub fn clear_finished(doc: &str) -> Result<usize, String> {
     clear_finished_kind(doc, false)
 }
 pub fn clear_finished_kind(doc: &str, generation: bool) -> Result<usize, String> {
+    if generation && crate::generation_batch::has_unfinished(doc)? {
+        return Err("Finish or stop this document’s series before clearing generation history. Completed creations remain available.".into());
+    }
     let mut count = 0;
     for e in fs::read_dir(crate::media_store::folder("jobs")?).map_err(|e| e.to_string())? {
         let e = e.map_err(|e| e.to_string())?;

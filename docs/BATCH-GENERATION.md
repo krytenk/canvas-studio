@@ -17,7 +17,7 @@ The queue pauses on insufficient local allowance, an error, lost session or unce
 - **Stop series** prevents later shots and requests cancellation of the current local/Modal job. Its creation card reports any cancellation that cannot be confirmed. Completed outputs remain available.
 - Keep the app engine running. Closing a browser tab does not stop its engine. If the engine closes, reopen the same saved `.canvas` document and resume explicitly. Completed items are not regenerated automatically.
 
-Queue records are private local files outside the repository/project. Reference photos are snapshotted by content identity; editing the prompt or selected photos after launch does not change an existing series. Save the project and download/import important outputs before clearing finished media history. Queue records do not travel to another machine in a portable project.
+Queue records are private local files outside the repository/project. Reference photos are snapshotted by content identity; editing the prompt or selected photos after launch does not change an existing series. Save the project and download/import important outputs before clearing finished media history. Finish or stop unfinished series first; the app protects their task history. If task files are missing, Resume requests review and never silently regenerates the shot. Queue records do not travel to another machine in a portable project.
 
 ## Allowance error in an older window
 

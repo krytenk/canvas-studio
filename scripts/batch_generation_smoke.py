@@ -1,5 +1,5 @@
 """Real engine/UI/MCP with a slow fake SDK. Never calls Modal or a GPU."""
-import argparse,datetime,json,os,re,subprocess,sys,time
+import argparse,datetime,json,os,re,shutil,subprocess,sys,time
 from pathlib import Path
 from PIL import Image
 from playwright.sync_api import sync_playwright
@@ -63,9 +63,11 @@ def run(binary,chrome):
    if status['state']!='running':break
    time.sleep(.1)
   assert status['state']!='running';assert count()<=before_stop+1,'Stopped queue launched a second GPU';assert stopped['shots'][1]['state']=='queued'
+  # Simulate lost task files after a crash before queue progress was committed.
+  before_lost=count();record=ai/'batches'/(id+'.json');lost=json.loads(record.read_text());lost['state']='needs_attention';lost['shots'][0]['state']='running';record.write_text(json.dumps(lost));shutil.rmtree(data/'canvas-studio/media/jobs'/lost['shots'][0]['job_id']);gen(operation='batch_resume',id=id);lost=wait(id,lambda b:b['state']=='needs_attention');assert 'history is unavailable' in lost['message'];assert count()==before_lost,'Lost history silently resubmitted a completed shot';gen(operation='batch_stop',id=id)
   # Wrong document cannot control an existing series.
   old=c.guard();c.call('studio_create',{**old,'width':512,'height':768});c.call('studio_generation',{**c.guard(),'operation':'batch_resume','id':id},error=True)
-  report={'fixture_only':True,'reviewed_23_allowance':'passed','all_shots_validated_before_submission':'passed','browser_series_controls':'passed','sequential_images_same_reference_seed':'passed','pause_and_restart_resume_without_duplicates':'passed','batch_allowance_pauses_before_next_submission':'passed','sequential_reference_videos_and_varying_seed':'passed','portable_reopen':'passed','document_scope':'passed','failure_pauses_and_resume_reuses_call':'passed','stop_prevents_next_shot':'passed','gpu_fixture_calls':count(),'page_errors':errors};(qa/'report.json').write_text(json.dumps(report,indent=2));print(json.dumps(report,indent=2))
+  report={'fixture_only':True,'reviewed_23_allowance':'passed','all_shots_validated_before_submission':'passed','browser_series_controls':'passed','sequential_images_same_reference_seed':'passed','pause_and_restart_resume_without_duplicates':'passed','batch_allowance_pauses_before_next_submission':'passed','sequential_reference_videos_and_varying_seed':'passed','portable_reopen':'passed','document_scope':'passed','failure_pauses_and_resume_reuses_call':'passed','stop_prevents_next_shot':'passed','missing_history_never_regenerates_a_shot':'passed','gpu_fixture_calls':count(),'page_errors':errors};(qa/'report.json').write_text(json.dumps(report,indent=2));print(json.dumps(report,indent=2))
  finally:
   if c:c.close()
   if server and server.poll() is None:server.terminate();server.wait(timeout=10)

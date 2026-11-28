@@ -68,6 +68,12 @@ fn all() -> Result<Vec<Value>, String> {
 pub(crate) fn active() -> Result<bool, String> {
     Ok(all()?.iter().any(|v| moving(v) && live(v)))
 }
+pub(crate) fn has_unfinished(doc: &str) -> Result<bool, String> {
+    Ok(all()?.iter().any(|v| {
+        v["document_id"] == doc
+            && !["complete", "cancelled"].contains(&v["state"].as_str().unwrap_or(""))
+    }))
+}
 fn summary(mut v: Value) -> Value {
     v.as_object_mut().unwrap().remove("request");
     if let Some(rows) = v["shots"].as_array_mut() {
@@ -208,7 +214,10 @@ pub(crate) fn action(project: &Project, revision: u64, v: &Value) -> Result<Valu
     }
     let op = v["operation"].as_str().ok_or("Choose a series action")?;
     if op == "create" {
-        let cap = v["budget_usd"].as_f64().unwrap_or(5.);
+        let cap = match v.get("budget_usd") {
+            None => 5.,
+            Some(n) => n.as_f64().ok_or("Use a numeric series allowance")?,
+        };
         if !cap.is_finite() || !(2.5..=10.).contains(&cap) {
             return Err("Use a series allowance of US$2.50–10 from existing free credits".into());
         }
@@ -253,12 +262,24 @@ pub(crate) fn action(project: &Project, revision: u64, v: &Value) -> Result<Valu
                 "cancelled"
             });
             data["message"] = json!("Stopped; completed creations remain available");
+            write(&data)?;
+            let mut cancellation_error = None;
             for row in data["shots"].as_array().unwrap() {
                 if row["state"] == "running" {
                     if let Some(job) = row["job_id"].as_str() {
-                        crate::media_service::cancel(job, &project.document_id)?;
+                        if crate::media_service::job_exists(job)? {
+                            if let Err(e) = crate::media_service::cancel(job, &project.document_id)
+                            {
+                                cancellation_error = Some(e);
+                            }
+                        }
                     }
                 }
+            }
+            if let Some(error) = cancellation_error {
+                data["message"] = json!(format!(
+                    "Series stopped. Current-shot cancellation needs review: {error}"
+                ));
             }
         }
         "resume" => {
@@ -323,18 +344,7 @@ fn run(project: &Project, revision: u64, id: &str) -> Result<(), String> {
             };
             if let Some(job) = data["shots"][i]["job_id"].as_str() {
                 if !crate::media_service::job_exists(job)? {
-                    if data["state"] == "pause_requested" {
-                        data["state"] = json!("paused");
-                        write(&data)?;
-                        return Ok(());
-                    }
-                    crate::generation::start_identified(
-                        project,
-                        revision,
-                        data["shots"][i]["request"].clone(),
-                        Some(job),
-                    )?;
-                    continue;
+                    return Err("Saved shot history is unavailable. No replacement was submitted. Review the original run/output and stop this series before starting a new one.".into());
                 }
                 let status = crate::media_service::status(job, &project.document_id)?;
                 if status["state"] == "complete" {
