@@ -89,7 +89,9 @@ provider requirements remain in the [setup guide](MODAL-GENERATION.md).
 Publisher safeguards remain intact; this fashion test does not establish an
 unrestricted-content service.
 
-The current single-use containers redownload model weights for every cold job.
+In the measured 1.23.0 implementation, single-use containers redownload model weights for every cold job.
 Wan's original weights make that delay substantial. Cached/quantised recipes or
 an explicitly budgeted reusable-worker design would be a separate performance
 improvement. The publishing profile remains the explicit choice for public hosting.
+
+The subsequent [1.24 cache design](MODAL-PERFORMANCE.md) changes this loading path.

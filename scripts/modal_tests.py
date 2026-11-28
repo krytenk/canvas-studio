@@ -15,15 +15,18 @@ class ModalTests(unittest.TestCase):
   transport.write(transport.root()/'connections.json',{'modal_enabled':'true','modal_budget_usd':'20','modal_credit_month':transport.month()})
   self.request={'document_id':'test-document','model_id':'SG161222/RealVisXL_V5.0','prompt':'An adult fashion editorial, evening dress, full coverage','compute':'modal'}
   self.spec=ai.spec(self.request);self.folder=Path(self.temp.name)/'job';self.folder.mkdir()
-  self.call=Mock(object_id='fc-test-call')
+  self.call=Mock(object_id='fc-test-call');self.prep=Mock(object_id='fc-prepare-call');self.prep_function=Mock();self.prep_function.spawn.return_value=self.prep
   self.modal=types.SimpleNamespace(Function=Mock(),FunctionCall=Mock(),exception=types.SimpleNamespace(TimeoutError=Pending))
-  self.modal.Function.from_name.return_value.spawn.return_value=self.call
+  self.gpu_function=self.modal.Function.from_name.return_value;self.gpu_function.spawn.return_value=self.call
+  self.modal.Function.from_name.side_effect=lambda app,name:self.prep_function if name=='prepare_weights' else self.gpu_function
+  self.modal.FunctionCall.from_id.side_effect=lambda id:self.prep if id=='fc-prepare-call' else self.call
   self.modal.FunctionCall.from_id.return_value=self.call
   self.sdk=patch.object(transport,'sdk',return_value=self.modal);self.sdk.start();self.addCleanup(self.sdk.stop)
  def result(self,run_id):
   data=transport.record(run_id,'test-document');content=b'PNG output fixture'
   return {'nonce':data['nonce'],'content':content,'receipt':{'model':self.spec['model'],'output_sha256':hashlib.sha256(content).hexdigest()}}
- def submit(self):return transport.submit(self.spec,self.folder,'test-document',lambda _:None)
+ def submit(self):
+  run=transport.submit(self.spec,self.folder,'test-document',lambda _:None);transport.start_gpu(run,'test-document');return run
  def test_poll_and_resume_do_not_submit_twice(self):
   run=self.submit();self.call.get.side_effect=[Pending(),self.result(run)]
   out=transport.create({**self.request,'run_id':run},self.folder,ai.spec,lambda _:None)
@@ -43,7 +46,7 @@ class ModalTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,'another document'):transport.cancel(run,'someone-else')
   self.modal.FunctionCall.from_id.assert_not_called()
  def test_zero_or_stale_budget_never_calls_modal(self):
-  for changes in [{'modal_budget_usd':'0'},{'modal_credit_month':'2000-01'},{'modal_enabled':'false'},{'modal_budget_usd':'nan'}]:
+  for changes in [{'modal_budget_usd':'0'},{'modal_credit_month':'2000-01'},{'modal_enabled':'false'},{'modal_budget_usd':'nan'},{'modal_budget_usd':'26'}]:
    current={'modal_enabled':'true','modal_budget_usd':'20','modal_credit_month':transport.month(),**changes};transport.write(transport.root()/'connections.json',current)
    with self.assertRaises(ValueError):self.submit()
   self.modal.Function.from_name.assert_not_called()
@@ -72,7 +75,7 @@ class ModalTests(unittest.TestCase):
   for i in range(2):
    p=Path(self.temp.name)/f'private-reference-{i}.png';p.write_bytes(bytes([i+1])*5)
    spec['references'].append({'path':str(p),'sha256':hashlib.sha256(p.read_bytes()).hexdigest()})
-  transport.submit(spec,self.folder,'test-document',lambda _:None)
+  run=transport.submit(spec,self.folder,'test-document',lambda _:None);transport.start_gpu(run,'test-document')
   sent,payloads,_=self.modal.Function.from_name.return_value.spawn.call_args.args
   self.assertEqual(len(payloads),2);self.assertTrue(all(not str(r['path']).startswith(self.temp.name) for r in sent['references']))
  def test_runtime_rejects_missing_or_modified_reference_set(self):
@@ -95,11 +98,31 @@ class ModalTests(unittest.TestCase):
  def test_authentication_failure_releases_only_an_unsubmitted_reservation(self):
   class AuthError(Exception):pass
   self.modal.exception.AuthError=AuthError
-  self.modal.Function.from_name.return_value.spawn.side_effect=AuthError('not signed in')
-  with self.assertRaisesRegex(ValueError,'no GPU job was submitted'):self.submit()
+  self.prep_function.spawn.side_effect=AuthError('not signed in')
+  with self.assertRaisesRegex(ValueError,'no GPU job was submitted'):transport.submit(self.spec,self.folder,'test-document',lambda _:None)
   rows=[json.loads(p.read_text()) for p in (transport.root()/'runs').glob('run-*.json')]
   self.assertEqual(rows[0]['state'],'not_submitted');self.assertEqual(rows[0]['reserved_usd'],0)
   self.assertFalse((self.folder/'modal-intent.json').exists())
+ def test_cpu_preparation_precedes_gpu_and_receives_no_user_content(self):
+  self.prep.get.return_value={'cache_key':transport.weight_key(self.spec)}
+  # The result helper binds the dynamically created run nonce.
+  self.call.get.side_effect=lambda timeout:self.result(next((transport.root()/'runs').glob('run-*.json')).stem)
+  transport.create(self.request,self.folder,ai.spec,lambda _:None)
+  sent=self.prep_function.spawn.call_args.args[0]
+  self.assertEqual(set(sent),{'model','precision','download_limit_gb'})
+  self.prep.get.assert_called_once();self.gpu_function.spawn.assert_called_once()
+ def test_wrong_prepared_model_never_allocates_gpu(self):
+  self.prep.get.return_value={'cache_key':'wrong'}
+  with self.assertRaisesRegex(ValueError,'no GPU'):transport.create(self.request,self.folder,ai.spec,lambda _:None)
+  self.gpu_function.spawn.assert_not_called()
+ def test_pending_preparation_resumes_without_another_cpu_job(self):
+  run=transport.submit(self.spec,self.folder,'test-document',lambda _:None)
+  self.prep.get.side_effect=[Pending(),{'cache_key':transport.weight_key(self.spec)}];self.call.get.return_value=self.result(run)
+  transport.create({**self.request,'run_id':run},self.folder,ai.spec,lambda _:None)
+  self.prep_function.spawn.assert_called_once();self.gpu_function.spawn.assert_called_once()
+ def test_cancel_during_cpu_preparation_never_starts_gpu(self):
+  run=transport.submit(self.spec,self.folder,'test-document',lambda _:None);transport.cancel(run,'test-document')
+  self.prep.cancel.assert_called_once_with(terminate_containers=True);self.gpu_function.spawn.assert_not_called()
  def test_invalid_reference_is_rejected_before_reservation_or_upload(self):
   spec=copy.deepcopy(self.spec);spec['model']=copy.deepcopy(next(m for m in ai.catalog()['models'] if m['pipeline']=='Flux2KleinPipeline'))
   spec['references']=[{'path':str(Path(self.temp.name)/'missing.png'),'sha256':'a'*64}]

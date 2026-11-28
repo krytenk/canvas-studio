@@ -5,11 +5,15 @@ their paid generation services are not used. Canvas Studio's normal workflow is
 still **choose a model, write a prompt, add photos where supported, Generate**.
 The existing worker delivers the result and Use opens the design or video editor.
 
+See [model caching and performance](MODAL-PERFORMANCE.md) for the CPU preparation,
+256 GiB private weights cache and short loaded-model reuse window.
+
 ## One-time owner setup
 
 1. Review Modal's **Usage & billing → Usage limit**. For credit-only use, set the
    **spend limit to US$0** and a usage cap below verified available credits.
-   These are different controls: usage counts before credits, spend is out of
+   Confirm that your plan includes enough free Volume storage for the 256 GiB
+   cache (current Starter pricing includes 1 TiB). These are different controls: usage counts before credits, spend is out of
    pocket. Keep a buffer. [Modal budgets](https://modal.com/docs/guide/budgets).
 2. Run `python3 scripts/setup_generation.py`. It installs the official pinned
    Modal client alongside the existing tools, without downloading model weights.
@@ -21,7 +25,7 @@ The existing worker delivers the result and Use opens the design or video editor
    US$30 credits are actually available**:
 
    ```bash
-   python3 scripts/setup_modal.py --deploy --credits-only-reviewed \
+   python3 scripts/setup_modal.py --deploy --credits-only-reviewed --free-storage-reviewed \
      --credit-balance 30 --allowance 20 --enable-personal
    ```
 
@@ -42,7 +46,7 @@ create a **private Modal Secret** directly in Modal containing `HF_TOKEN` and/or
 not expose the values to an agent. Pass its **name**, not its contents:
 
 ```bash
-python3 scripts/setup_modal.py --deploy --credits-only-reviewed \
+python3 scripts/setup_modal.py --deploy --credits-only-reviewed --free-storage-reviewed \
   --credit-balance 30 --allowance 20 --enable-personal \
   --provider-secret canvas-studio-providers
 ```
@@ -85,19 +89,21 @@ distinction; metadata is not proof of quality, licensing or content behaviour.
 
 ## Cost and data boundaries
 
-- No persistent Modal Volumes, scheduled runs, warm minimum or background GPU
-  generation. Each GPU function has one container maximum, no configured retries,
-  a 15-minute execution timeout, a 10-minute startup timeout and a single-use
-  container. Model downloading occurs inside the execution time. Temporary disk requests Modal’s 512 GiB minimum;
-  the larger Wan presets allow 130 GiB of model downloads.
-- Each new job reserves **US$2.50** from a local monthly allowance capped at US$20.
+- Model files are prepared on a bounded CPU worker before GPU allocation. A
+  model-only Volume cache is capped at 256 GiB within the currently included
+  storage allowance. CPU preparation is limited to 20 minutes; GPU execution to
+  15 minutes with a 10-minute startup limit. GPU workers have no warm minimum,
+  one container maximum and a 30-second idle target for loaded-model reuse.
+  Temporary disk requests Modal's accepted 512 GiB minimum; the larger Wan
+  presets allow 130 GiB of downloads. No scheduled generation is created.
+- Each new job reserves **US$2.50** from a local monthly allowance capped at US$25.
   This is conservative bookkeeping, not an actual price or a provider billing
   guarantee. Failed, cancelled and uncertain jobs retain their reservation;
   confirmed authentication/not-found failures before submission do not.
 - The local ledger permits one unresolved Modal job at a time. It supplements
   account controls and is not a public-service security boundary. Modal's dashboard
-  warns that Volume charges can continue after workloads stop, which is why this
-  first adapter creates none. [Scaling](https://modal.com/docs/guide/scale),
+  warns that Volume charges can continue after workloads stop. Keep total workspace
+  storage within its verified free allowance; this app's cache has a separate 256 GiB cap. [Scaling](https://modal.com/docs/guide/scale),
   [pricing](https://modal.com/pricing).
 - A submission intent is saved before the RPC. Continue polls the recorded call;
   it does not submit another GPU job. An ambiguous response requires checking
@@ -114,7 +120,7 @@ distinction; metadata is not proof of quality, licensing or content behaviour.
 ## Acceptance status
 
 Local checks on 28 November 2026 passed 108 Rust engine tests, 36 existing
-generation tests and 14 Modal-specific tests. Native startup and creation/video
+generation tests, 18 Modal transport tests and 10 model-cache tests. Native startup and creation/video
 navigation were checked at 1280×900 and 1024×680.
 
 Provider-independent tests cover the budget, monthly-review guard, single active

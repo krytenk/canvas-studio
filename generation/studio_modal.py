@@ -4,7 +4,7 @@ No account token is returned, copied into a request or added to the document.
 import argparse,copy,datetime,fcntl,hashlib,importlib.util,json,os,re,secrets,time
 from contextlib import contextmanager
 from pathlib import Path
-from studio_inference import reference_items,reference_fingerprint,validate
+from studio_inference import reference_items,reference_fingerprint,validate,weight_recipe,weight_key
 
 APP='canvas-studio-inference'
 RESERVE_USD=2.50 # Conservative local allowance, not an invoice measurement.
@@ -50,7 +50,7 @@ def reserve(run_id,document,spec):
  if s.get('modal_enabled')!='true' or s.get('modal_credit_month')!=month():raise ValueError('Confirm this month’s Modal credits and zero spend limit in Connection settings first')
  try:budget=float(s.get('modal_budget_usd','0'))
  except ValueError:raise ValueError('Use a numeric Modal credit allowance') from None
- if not 2.5<=budget<=20:raise ValueError('Use a Modal credit allowance from US$2.50 to US$20, within your verified credits')
+ if not 2.5<=budget<=25:raise ValueError('Use a Modal credit allowance from US$2.50 to US$25, within your verified credits')
  with locked():
   path=record_path(run_id)
   if path.exists():return record(run_id,document)
@@ -74,22 +74,18 @@ def submit(spec,folder,document,progress):
  # Stable local identity is written before the remote RPC; retry never spawns twice.
  intent=folder/'modal-intent.json'
  if intent.exists():run_id=json.loads(intent.read_text())['run_id'];return run_id
- payloads=[];portable=copy.deepcopy(spec)
  for location,digest in reference_items(spec):
   source=Path(location)
   if not source.is_file() or source.stat().st_size>25_000_000:raise ValueError('Reference image is missing or too large')
   content=source.read_bytes()
   if hashlib.sha256(content).hexdigest()!=digest:raise ValueError('Reference image changed before submission')
-  payloads.append(content)
- portable.pop('reference',None);portable.pop('references',None)
- if payloads:portable['references']=[{'path':f'reference-{i}.png','sha256':digest} for i,(_,digest) in enumerate(reference_items(spec))]
  if not state()['modal_authenticated']:raise ValueError('Connect the official Modal SDK once before generating')
  run_id='run-'+secrets.token_hex(12)
  data=reserve(run_id,document,spec);write(intent,{'run_id':run_id})
  progress({'phase':'Connecting to Modal','run_id':run_id,'compute':'modal','automatic':True})
  try:
-  call=sdk().Function.from_name(APP,FUNCTIONS[data['gpu']]).spawn(portable,payloads,data['nonce'])
-  data.update(call_id=call.object_id,state='running');write(record_path(run_id),data)
+  call=sdk().Function.from_name(APP,'prepare_weights').spawn(weight_recipe(spec))
+  data.update(prepare_call_id=call.object_id,state='running');write(record_path(run_id),data)
  except Exception as error:
   no_submission=tuple(t for name in ('AuthError','NotFoundError') if isinstance((t:=getattr(sdk().exception,name,None)),type))
   if no_submission and isinstance(error,no_submission):
@@ -98,6 +94,29 @@ def submit(spec,folder,document,progress):
   data['state']='unconfirmed';write(record_path(run_id),data)
   raise ValueError('Modal submission was not confirmed. No automatic retry was made. Check the Modal app before starting another job') from None
  return run_id
+def start_gpu(run_id,document):
+ data=record(run_id,document)
+ if data.get('call_id'):return data
+ if data.get('gpu_submission_started'):raise ValueError('GPU submission was unconfirmed; check Modal instead of resubmitting')
+ # Recheck every reference after CPU preparation; keep private local paths off Modal.
+ spec=data['spec'];portable=copy.deepcopy(spec);payloads=[]
+ for location,digest in reference_items(spec):
+  p=Path(location)
+  if not p.is_file() or p.stat().st_size>25_000_000:raise ValueError('Reference is missing or too large')
+  content=p.read_bytes()
+  if hashlib.sha256(content).hexdigest()!=digest:raise ValueError('Reference changed during model preparation')
+  payloads.append(content)
+ portable.pop('reference',None);portable.pop('references',None)
+ if payloads:portable['references']=[{'path':f'reference-{i}.png','sha256':digest} for i,(_,digest) in enumerate(reference_items(spec))]
+ data['gpu_submission_started']=True;write(record_path(run_id),data)
+ try:
+  call=sdk().Function.from_name(APP,FUNCTIONS[data['gpu']]).spawn(portable,payloads,data['nonce'])
+  data.update(call_id=call.object_id,state='running');write(record_path(run_id),data)
+ except Exception:
+  data['state']='unconfirmed';write(record_path(run_id),data)
+  raise ValueError('Modal GPU submission was not confirmed. No automatic retry was made; check the Modal app') from None
+ return data
+
 def verify_result(result,data,folder):
  if not isinstance(result,dict) or result.get('nonce')!=data['nonce']:raise ValueError('Modal result identity does not match this generation')
  content=result.get('content');receipt=result.get('receipt',{});model=data['model']
@@ -113,31 +132,40 @@ def create(v,folder,spec_factory,progress):
  document=v['document_id'];run_id=v.get('run_id')
  if not run_id:run_id=submit(spec_factory(v),folder,document,progress)
  data=record(run_id,document)
- if not data.get('call_id'):raise ValueError('Modal submission is unconfirmed. Check Modal before retrying; this action will not submit another GPU job')
- modal=sdk();call=modal.FunctionCall.from_id(data['call_id']);began=time.monotonic()
- while time.monotonic()-began<1800:
+ if not data.get('call_id') and not data.get('prepare_call_id'):raise ValueError('Modal submission is unconfirmed; check Modal before retrying')
+ modal=sdk();began=time.monotonic()
+ while time.monotonic()-began<3000:
   if (Path(folder)/'cancel').exists():cancel(run_id,document);raise ValueError('Modal generation cancelled')
-  progress({'phase':'Generating on Modal · '+data['gpu'],'run_id':run_id,'compute':'modal','automatic':True})
+  preparing=not data.get('call_id')
+  if preparing and data.get('gpu_submission_started'):raise ValueError('GPU submission was unconfirmed; check Modal instead of resubmitting')
+  call=modal.FunctionCall.from_id(data.get('call_id') or data['prepare_call_id'])
+  progress({'phase':'Preparing model files on CPU' if preparing else 'Generating on Modal','run_id':run_id,'compute':'modal','automatic':True})
   try:result=call.get(timeout=5)
   except (TimeoutError,modal.exception.TimeoutError):continue
   except Exception:
-   # A disconnect is not proof that the GPU stopped. Keep the reservation/identity.
    raise ValueError('Modal needs attention. Continue this same generation or check/cancel it in Modal; no duplicate job was submitted') from None
+  if preparing:
+   if not isinstance(result,dict) or result.get('cache_key')!=weight_key(data['spec']):raise ValueError('Prepared model identity did not match this generation; no GPU was submitted')
+   data['preparation']=result;write(record_path(run_id),data)
+   data=start_gpu(run_id,document);continue
   out=verify_result(result,data,folder);data['state']='complete';write(record_path(run_id),data)
-  return {**out,'run_id':run_id,'automatic':True,'url':'https://modal.com/apps'}
+  return {**out,'preparation':data.get('preparation'),'run_id':run_id,'automatic':True,'url':'https://modal.com/apps'}
  raise ValueError('Modal is still working. Continue this same generation or stop it in Modal')
 def cancel(run_id,document):
  data=record(run_id,document)
- if not data.get('call_id'):raise ValueError('Submission was unconfirmed; stop the job from the Modal dashboard')
- sdk().FunctionCall.from_id(data['call_id']).cancel(terminate_containers=True)
+ if data.get('gpu_submission_started') and not data.get('call_id'):raise ValueError('GPU submission was unconfirmed; stop the job from the Modal dashboard')
+ active=data.get('call_id') or data.get('prepare_call_id')
+ if not active:raise ValueError('Submission was unconfirmed; stop the job from the Modal dashboard')
+ sdk().FunctionCall.from_id(active).cancel(terminate_containers=True)
  data['state']='cancelled';write(record_path(run_id),data);return {'cancelled':True}
 def status(run_id,document):
  data=record(run_id,document)
  if data['state'] in ('complete','cancelled','not_submitted'):remote=data['state']
- elif not data.get('call_id'):remote='unconfirmed'
+ elif data.get('gpu_submission_started') and not data.get('call_id'):remote='unconfirmed'
+ elif not (data.get('call_id') or data.get('prepare_call_id')):remote='unconfirmed'
  else:
   modal=sdk()
-  try:modal.FunctionCall.from_id(data['call_id']).get(timeout=0);remote='complete'
+  try:modal.FunctionCall.from_id(data.get('call_id') or data['prepare_call_id']).get(timeout=0);remote='complete' if data.get('call_id') else 'model_ready'
   except (TimeoutError,modal.exception.TimeoutError):remote='running'
   except Exception:remote='needs_attention'
  return {'compute':'modal','run_id':run_id,'remote_state':remote}

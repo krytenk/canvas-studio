@@ -4,7 +4,7 @@ A standalone desktop editor for visual designs and printable documents, written
 in Rust with egui. Design and editing run locally, without an account,
 subscription or connected model service.
 
-Current development: **1.23.0**, with shared task-led Home screens, personal
+Current development: **1.24.0**, with shared task-led Home screens, personal
 Reference Desk research imports, imported fonts, rich paragraphs, portable
 projects, linked collections/CSV production, books, checked word searches and
 local browser editing. A 42-template / 95-page visual catalog includes editable
@@ -49,6 +49,8 @@ formats as a campaign bundle with the editable master and output manifest.
 image/video jobs with automatic delivery and an owner-reviewed allowance. Hugging
 Face/Civitai provide compatible weights; the official Modal SDK holds its credentials.
 Real Qwen image and Wan reference-video calls passed the scoped [Modal GPU checks](docs/MODAL-GPU-ACCEPTANCE.md).
+The 1.24 [cache workflow](docs/MODAL-PERFORMANCE.md) prepares base weights on CPU,
+keeps a bounded model-only cache and briefly reuses a loaded pipeline.
 The default publishing edition remains available without generation.
 
 

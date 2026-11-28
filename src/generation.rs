@@ -84,9 +84,9 @@ pub(crate) fn save_connections(v: Value) -> Result<(), String> {
         if k == "modal_budget_usd"
             && !s
                 .parse::<f64>()
-                .is_ok_and(|n| n.is_finite() && (0.0..=20.0).contains(&n))
+                .is_ok_and(|n| n.is_finite() && (0.0..=25.0).contains(&n))
         {
-            return Err("Use a Modal credit allowance from 0 to US$20".into());
+            return Err("Use a Modal credit allowance from 0 to US$25".into());
         }
         if k == "modal_credit_month"
             && !s.is_empty()

@@ -6,11 +6,11 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--deploy',action='store_true');p.add_argument('--credits-only-reviewed',action='store_true');p.add_argument('--credit-balance',type=float,default=0);p.add_argument('--allowance',type=float,default=0);p.add_argument('--enable-personal',action='store_true');p.add_argument('--provider-secret',default='');a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--deploy',action='store_true');p.add_argument('--credits-only-reviewed',action='store_true');p.add_argument('--free-storage-reviewed',action='store_true');p.add_argument('--credit-balance',type=float,default=0);p.add_argument('--allowance',type=float,default=0);p.add_argument('--enable-personal',action='store_true');p.add_argument('--provider-secret',default='');a=p.parse_args()
  python=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))/'canvas-studio/generation-tools/bin/python'
  if not python.is_file():raise SystemExit('Run python3 scripts/setup_generation.py first.')
  if not a.deploy:raise SystemExit('Review docs/MODAL-GENERATION.md. Use --deploy only after SDK login and verified account spending controls.')
- if not a.credits_only_reviewed or not 2.5<=a.allowance<=20 or not a.credit_balance>=a.allowance+5:raise SystemExit('Review the zero spend limit and provide an allowance of US$2.50–20 with at least US$5 credit buffer.')
+ if not a.credits_only_reviewed or not a.free_storage_reviewed or not 2.5<=a.allowance<=25 or not a.credit_balance>=a.allowance+5:raise SystemExit('Review the zero spend limit, included free storage and provide an allowance of US$2.50–25 with at least US$5 credit buffer.')
  sdk_config=Path.home()/'.modal.toml'
  if sdk_config.is_file():sdk_config.chmod(0o600)
  env={**os.environ,'MODAL_PROFILE':'canvas-studio'}

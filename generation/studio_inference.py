@@ -3,6 +3,7 @@ No remote Python, pickle weights, safety-checker removal or arbitrary shell comm
 """
 import hashlib,json,os,re,shutil,time
 from pathlib import Path
+from types import SimpleNamespace
 SUPPORTED={'StableDiffusionXLPipeline','StableDiffusionPipeline','Flux2KleinPipeline','Krea2Pipeline','FluxPipeline','ZImagePipeline','QwenImagePipeline','QwenImage21Pipeline','WanPipeline','WanImageToVideoPipeline','LTX2Pipeline','LTXPipeline','LTXImageToVideoPipeline','WanVACEPipeline'}
 REFERENCE_PIPELINES={'Flux2KleinPipeline','QwenImage21Pipeline','WanImageToVideoPipeline','LTXImageToVideoPipeline','WanVACEPipeline'}
 REPO=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}/[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$')
@@ -146,37 +147,50 @@ def generator_device(model,cuda):
  # LTX's timestep-conditioned decoder calls torch.randn directly on the GPU.
  return 'cuda' if cuda and model['pipeline'] in ('LTXPipeline','LTXImageToVideoPipeline') else 'cpu'
 
-def run(s,output_dir,cache_dir,progress=lambda v:None):
- validate(s)
- if s['model']['pipeline']=='WanVACEPipeline':
-  try:import ftfy
-  except ImportError:raise ValueError('VACE requires ftfy. Update generation tools with scripts/setup_generation.py --local-inference; remote notebook preparation installs it automatically') from None
- reference_images,reference_infos=prepare_references(s)
- import torch
- from huggingface_hub import HfApi,snapshot_download
- import diffusers
- output=Path(output_dir);output.mkdir(parents=True,exist_ok=True);cache=Path(cache_dir);cache.mkdir(parents=True,exist_ok=True)
- cuda=s.get('device','cuda')=='cuda'
- if cuda and not torch.cuda.is_available():raise ValueError('No CUDA GPU is available here. Choose Kaggle, connect a GPU machine, or use CPU explicitly')
- dtype={'fp16':torch.float16,'bf16':torch.bfloat16,'fp32':torch.float32}[s['precision']]
- if not cuda and dtype!=torch.float32:raise ValueError('CPU inference requires FP32')
- if cuda and dtype==torch.bfloat16 and not torch.cuda.is_bf16_supported():raise ValueError('BF16 is unavailable in this CUDA runtime. Choose a compatible recipe; two T4s do not combine their VRAM')
- if cuda and dtype==torch.bfloat16:
-  try:torch.mm(torch.ones((2,2),device='cuda',dtype=dtype),torch.ones((2,2),device='cuda',dtype=dtype)).sum().item()
-  except RuntimeError as error:raise ValueError('BF16 matrix operations are not supported by this GPU/runtime; no weights were downloaded') from error
- model=s['model'];token=os.environ.get('HF_TOKEN') or None;cls=getattr(diffusers,model['pipeline'],None)
- if cls is None:raise ValueError('The installed Diffusers version does not yet support this pipeline')
- if model.get('provider')=='civitai':
-  checkpoint=download_civitai(model,cache,float(s.get('download_limit_gb',20)),progress)
-  info=HfApi(token=token).model_info(model['configuration_repo'],revision=model['configuration_revision'],files_metadata=True)
-  configs=[f.rfilename for f in info.siblings if f.rfilename.endswith(('.json','.txt','.model','.tiktoken','.jinja')) and not f.rfilename.endswith('.safetensors.index.json')]
-  snapshot=snapshot_download(model['configuration_repo'],revision=model['configuration_revision'],allow_patterns=configs,cache_dir=str(cache),token=token)
-  progress('Loading full safetensors checkpoint');pipe=cls.from_single_file(str(checkpoint),config=snapshot,torch_dtype=dtype,local_files_only=True,use_safetensors=True)
+def weight_recipe(s):
+ return {k:s[k] for k in ('model','precision','download_limit_gb')}
+
+def weight_key(s):
+ m=s['model'];identity={k:m.get(k) for k in ('id','revision','provider','pipeline','configuration_repo','configuration_revision','weight_name','download_url')}
+ return hashlib.sha256(json.dumps({'model':identity,'precision':s['precision']},sort_keys=True,separators=(',',':')).encode()).hexdigest()
+
+def pipeline_key(s):
+ return (weight_key(s),json.dumps({k:s.get(k) for k in ('quantization','offload','device','adapters')},sort_keys=True))
+
+def plan_weights(s):
+ from huggingface_hub import HfApi
+ m=s['model'];token=os.environ.get('HF_TOKEN') or None
+ if m.get('provider')=='civitai':
+  info=HfApi(token=token).model_info(m['configuration_repo'],revision=m['configuration_revision'],files_metadata=True)
+  selected=[f for f in info.siblings if f.rfilename.endswith(('.json','.txt','.model','.tiktoken','.jinja')) and not f.rfilename.endswith('.safetensors.index.json')]
+  size=m.get('weight_bytes',0)+sum(f.size or 0 for f in selected)
  else:
-  info=HfApi(token=token).model_info(model['id'],revision=model['revision'],files_metadata=True);selected=select_files(info.siblings,s['precision']);size=sum(f.size or 0 for f in selected)
-  if size>float(s.get('download_limit_gb',20))*1024**3:raise ValueError(f'Weights need about {size/1024**3:.1f} GB, above this job\'s download limit')
-  if shutil.disk_usage(cache).free<size+3*1024**3:raise ValueError('Not enough free cache space for these weights plus a 3 GB reserve')
-  progress('Downloading pinned pipeline weights');snapshot=snapshot_download(model['id'],revision=model['revision'],allow_patterns=[f.rfilename for f in selected],cache_dir=str(cache),token=token)
+  info=HfApi(token=token).model_info(m['id'],revision=m['revision'],files_metadata=True);selected=select_files(info.siblings,s['precision'])
+  if any(f.rfilename.endswith('.safetensors') and not f.size for f in selected):raise ValueError('Provider weight sizes could not be verified')
+  size=sum(f.size or 0 for f in selected)
+ if not size or size>float(s.get('download_limit_gb',20))*1024**3:raise ValueError('Model weights exceed the verified download allowance')
+ return {'weight_bytes':size,'files':[{'rfilename':f.rfilename,'size':f.size or 0} for f in selected]}
+
+def fetch_weights(s,plan,cache,progress=lambda _:None):
+ from huggingface_hub import snapshot_download
+ cache=Path(cache);cache.mkdir(parents=True,exist_ok=True);m=s['model'];token=os.environ.get('HF_TOKEN') or None
+ if shutil.disk_usage(cache).free<plan['weight_bytes']+3*1024**3:raise ValueError('Not enough free cache space for weights plus a 3 GiB reserve')
+ checkpoint=None
+ if m.get('provider')=='civitai':
+  checkpoint=str(download_civitai(m,cache,float(s.get('download_limit_gb',20)),progress))
+  repo=m['configuration_repo'];revision=m['configuration_revision']
+ else:repo=m['id'];revision=m['revision']
+ progress('Downloading pinned pipeline weights')
+ snapshot=snapshot_download(repo,revision=revision,allow_patterns=[f['rfilename'] for f in plan['files']],cache_dir=str(cache),token=token)
+ return {**plan,'snapshot':str(snapshot),'checkpoint':checkpoint}
+
+def load_pipeline(s,prepared,progress,torch,diffusers,dtype,cuda):
+ model=s['model'];cls=getattr(diffusers,model['pipeline'],None)
+ if cls is None:raise ValueError('The installed Diffusers version does not yet support this pipeline')
+ snapshot=prepared['snapshot'];selected=[SimpleNamespace(**f) for f in prepared['files']]
+ if model.get('provider')=='civitai':
+  progress('Loading full safetensors checkpoint');pipe=cls.from_single_file(prepared['checkpoint'],config=snapshot,torch_dtype=dtype,local_files_only=True,use_safetensors=True)
+ else:
   progress('Loading '+model['name']);kwargs=dict(torch_dtype=dtype,local_files_only=True,use_safetensors=True)
   if any('.'+s['precision']+'.safetensors' in f.rfilename for f in selected):kwargs['variant']=s['precision']
   if s.get('quantization')=='nf4':
@@ -194,6 +208,41 @@ def run(s,output_dir,cache_dir,progress=lambda v:None):
  if hasattr(pipe,'vae') and hasattr(pipe.vae,'enable_tiling'):pipe.vae.enable_tiling()
  if cuda and s.get('offload',True):pipe.enable_model_cpu_offload()
  else:pipe.to('cuda' if cuda else 'cpu')
+ return pipe
+
+def run(s,output_dir,cache_dir,progress=lambda v:None,*,prepared=None,pipeline_cache=None):
+ job_began=time.monotonic();validate(s)
+ if s['model']['pipeline']=='WanVACEPipeline':
+  try:import ftfy
+  except ImportError:raise ValueError('VACE requires ftfy. Update generation tools with scripts/setup_generation.py --local-inference; remote notebook preparation installs it automatically') from None
+ reference_images,reference_infos=prepare_references(s)
+ import torch
+ from huggingface_hub import HfApi,snapshot_download
+ import diffusers
+ output=Path(output_dir);output.mkdir(parents=True,exist_ok=True);cache=Path(cache_dir);cache.mkdir(parents=True,exist_ok=True)
+ cuda=s.get('device','cuda')=='cuda'
+ if cuda and not torch.cuda.is_available():raise ValueError('No CUDA GPU is available here. Choose Kaggle, connect a GPU machine, or use CPU explicitly')
+ dtype={'fp16':torch.float16,'bf16':torch.bfloat16,'fp32':torch.float32}[s['precision']]
+ if not cuda and dtype!=torch.float32:raise ValueError('CPU inference requires FP32')
+ if cuda and dtype==torch.bfloat16 and not torch.cuda.is_bf16_supported():raise ValueError('BF16 is unavailable in this CUDA runtime. Choose a compatible recipe; two T4s do not combine their VRAM')
+ if cuda and dtype==torch.bfloat16:
+  try:torch.mm(torch.ones((2,2),device='cuda',dtype=dtype),torch.ones((2,2),device='cuda',dtype=dtype)).sum().item()
+  except RuntimeError as error:raise ValueError('BF16 matrix operations are not supported by this GPU/runtime; no weights were downloaded') from error
+ model=s['model'];key=pipeline_key(s);load_began=time.monotonic()
+ reused=pipeline_cache is not None and pipeline_cache.get('key')==key
+ if prepared is not None and prepared['weight_bytes']>float(s.get('download_limit_gb',20))*1024**3:raise ValueError('Cached model exceeds this request’s download allowance')
+ if reused:
+  pipe=pipeline_cache['pipe'];progress('Reusing loaded model')
+ else:
+  if pipeline_cache is not None:
+   pipeline_cache.clear()
+   import gc
+   gc.collect()
+   if cuda:torch.cuda.empty_cache()
+  if prepared is None:prepared=fetch_weights(s,plan_weights(s),cache,progress)
+  pipe=load_pipeline(s,prepared,progress,torch,diffusers,dtype,cuda)
+  if pipeline_cache is not None:pipeline_cache.update(key=key,pipe=pipe)
+ load_seconds=time.monotonic()-load_began
  options=dict(prompt=s['prompt'],width=s['width'],height=s['height'],num_inference_steps=s['steps'],guidance_scale=float(s['guidance']),generator=torch.Generator(device=generator_device(model,cuda)).manual_seed(s['seed']))
  import inspect
  params=inspect.signature(pipe.__call__).parameters
@@ -212,7 +261,11 @@ def run(s,output_dir,cache_dir,progress=lambda v:None):
   def on_step(pipeline,index,timestep,values):
    progress('Denoising step '+str(index+1)+'/'+str(s['steps']));return values
   options['callback_on_step_end']=on_step
- progress('Generating '+model['task']);began=time.monotonic();result=pipe(**options)
+ progress('Generating '+model['task']);began=time.monotonic()
+ try:result=pipe(**options)
+ except BaseException:
+  if pipeline_cache is not None:pipeline_cache.clear()
+  raise
  content_check='not added; model defaults preserved'
  samples=[result.images[0]] if model['task']=='image' else list(result.frames[0])
  if model['task']=='video':
@@ -240,5 +293,5 @@ def run(s,output_dir,cache_dir,progress=lambda v:None):
  for name in ('diffusers','transformers','peft','accelerate','bitsandbytes'):
   try:versions[name]=importlib.metadata.version(name)
   except importlib.metadata.PackageNotFoundError:pass
- receipt={'schema':1,'model':model,'settings':{k:v for k,v in s.items() if k not in ('model','reference','references')},'reference_used':bool(reference_images),'reference':reference_infos[0] if reference_infos else None,'references':reference_infos,'reference_set_sha256':reference_fingerprint(s) if reference_infos else None,'elapsed_seconds':round(time.monotonic()-began,2),'device':torch.cuda.get_device_name(0) if cuda else 'CPU','generator_device':str(options['generator'].device),'vae_precision':str(pipe.vae.dtype) if hasattr(pipe,'vae') else None,'packages':versions,'content_check':content_check,'diffusers_version':diffusers.__version__,'torch_version':torch.__version__,'output_sha256':hashlib.sha256(target.read_bytes()).hexdigest()}
+ receipt={'schema':1,'performance':{'pipeline_reused':reused,'model_load_seconds':round(load_seconds,3),'worker_seconds':round(time.monotonic()-job_began,3)},'model':model,'settings':{k:v for k,v in s.items() if k not in ('model','reference','references')},'reference_used':bool(reference_images),'reference':reference_infos[0] if reference_infos else None,'references':reference_infos,'reference_set_sha256':reference_fingerprint(s) if reference_infos else None,'elapsed_seconds':round(time.monotonic()-began,2),'device':torch.cuda.get_device_name(0) if cuda else 'CPU','generator_device':str(options['generator'].device),'vae_precision':str(pipe.vae.dtype) if hasattr(pipe,'vae') else None,'packages':versions,'content_check':content_check,'diffusers_version':diffusers.__version__,'torch_version':torch.__version__,'output_sha256':hashlib.sha256(target.read_bytes()).hexdigest()}
  (output/'receipt.json').write_text(json.dumps(receipt,indent=2));return target,receipt

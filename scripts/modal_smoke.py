@@ -23,17 +23,24 @@ class Call:
   content=path.read_bytes();refs=spec.get('references',[]);receipt={'model':spec['model'],'output_sha256':hashlib.sha256(content).hexdigest(),'reference_used':bool(refs),'references':[{'sha256':r['sha256']} for r in refs],'reference_set_sha256':hashlib.sha256(json.dumps([r['sha256'] for r in refs],separators=(',',':')).encode()).hexdigest(),'fixture_only':True}
   return {'nonce':row['nonce'],'content':content,'receipt':receipt}
  def cancel(self,terminate_containers=False):pass
+class Preparation(Call):
+ def get(self,timeout=None):
+  from studio_inference import weight_key
+  row=json.loads((folder()/(self.object_id+'.json')).read_text());return {'cache_key':weight_key(row['spec'])}
 class Function:
+ def __init__(self,name):self.name=name
  @classmethod
- def from_name(cls,app,name):return cls()
- def spawn(self,spec,payloads,nonce):
+ def from_name(cls,app,name):return cls(name)
+ def spawn(self,spec,payloads=None,nonce=None):
+  if self.name=='prepare_weights':
+   id='prep-fixture-'+str(len(list(folder().glob('prep-*.json')))+1);(folder()/(id+'.json')).write_text(json.dumps({'spec':spec}));return Preparation(id)
   refs=spec.get('references',[]);assert len(refs)==len(payloads)
   assert all(hashlib.sha256(p).hexdigest()==r['sha256'] for p,r in zip(payloads,refs))
   id='fc-fixture-'+str(len(list(folder().glob('fc-*.json')))+1)
   (folder()/(id+'.json')).write_text(json.dumps({'spec':spec,'nonce':nonce}));return Call(id)
 class FunctionCall:
  @classmethod
- def from_id(cls,id):return Call(id)
+ def from_id(cls,id):return Preparation(id) if id.startswith('prep-') else Call(id)
 '''
 NETWORK='''import io,json,urllib.request,types
 def offline_urlopen(request,*args,**kwargs):
@@ -73,8 +80,8 @@ def run(binary,chrome):
    page.screenshot(path=qa/'video-ready.png',full_page=True);page.locator('.ai-creation').get_by_role('button',name='Use in video',exact=True).click();page.wait_for_function('()=>state.timeline.assets.length>0 || Object.keys(state.timeline.assets).length>0')
    with page.expect_download() as downloaded:page.get_by_role('button',name='Save editable copy',exact=True).click()
    downloaded.value.save_as(qa/'modal-fixture.canvas');subprocess.run([str(binary),'--verify-project',str(qa/'modal-fixture.canvas')],env=env,check=True,capture_output=True)
-   assert len(list(stub.glob('fc-*.json')))==2,'Unexpected duplicate submission';assert not errors,errors;assert not external,external;browser.close()
-  report={'offline_fixture_only':True,'actual_studio_worker':'passed','modal_image_delivery_and_design_import':'passed','reference_video_delivery_and_timeline_import':'passed','portable_native_reopen':'passed','exactly_two_submissions':'passed','no_browser_external_requests':'passed','page_errors':errors}
+   assert len(list(stub.glob('fc-*.json')))==2,'Unexpected duplicate GPU submission';assert len(list(stub.glob('prep-*.json')))==2,'Unexpected duplicate CPU preparation';assert not errors,errors;assert not external,external;browser.close()
+  report={'offline_fixture_only':True,'actual_studio_worker':'passed','modal_image_delivery_and_design_import':'passed','reference_video_delivery_and_timeline_import':'passed','portable_native_reopen':'passed','two_gpu_submissions_and_two_cpu_preparations':'passed','no_browser_external_requests':'passed','page_errors':errors}
   (qa/'report.json').write_text(json.dumps(report,indent=2));print(json.dumps(report,indent=2))
  finally:server.terminate();server.wait(timeout=10);log.close()
 if __name__=='__main__':

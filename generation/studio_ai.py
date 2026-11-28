@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from studio_inference import validate,run as infer,REPO,select_files,reference_items,reference_fingerprint
 HERE=Path(__file__).resolve().parent
-VERSION='1.23.0';KAGGLE_VERSION='2.2.5'
+VERSION='1.24.0';KAGGLE_VERSION='2.2.5'
 def root():
  p=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))/'canvas-studio/ai';p.mkdir(parents=True,exist_ok=True);p.chmod(0o700);return p
 def write(path,value):
@@ -22,7 +22,7 @@ def save_settings(v):
   if k=='kaggle_username' and value and not re.fullmatch('[A-Za-z0-9_-]{2,50}',value):raise ValueError('Enter your Kaggle username')
   if k=='compute_backend' and value not in ('modal','kaggle'):raise ValueError('Choose Modal or Kaggle')
   if k=='modal_enabled' and value not in ('true','false'):raise ValueError('Choose enabled or disabled')
-  if k=='modal_budget_usd' and not 0<=float(value)<=20:raise ValueError('Use a Modal credit allowance up to US$20')
+  if k=='modal_budget_usd' and not 0<=float(value)<=25:raise ValueError('Use a Modal credit allowance up to US$25')
   if k=='modal_credit_month' and value and not re.fullmatch(r'\d{4}-\d{2}',value):raise ValueError('Use a YYYY-MM credit review month')
   if k=='cache_dir' and value:
    p=Path(value).expanduser();p.mkdir(parents=True,exist_ok=True);data[k]=str(p.resolve());continue

@@ -73,6 +73,7 @@ jobs:
         run: |
           .ui-venv/bin/python scripts/modal_smoke.py --binary target/release/canvas-studio --chrome chromium
           .ui-venv/bin/python scripts/modal_tests.py
+          .ui-venv/bin/python scripts/model_cache_tests.py
           .ui-venv/bin/python scripts/generation_tests.py
           .ui-venv/bin/python scripts/native_generation_smoke.py --binary target/release/canvas-studio
           .ui-venv/bin/python scripts/search_session_smoke.py --binary target/release/canvas-studio --chrome chromium
