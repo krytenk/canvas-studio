@@ -4120,7 +4120,7 @@ impl CanvasStudioApp {
 
     fn render_export_dialog(&mut self, ctx: &Context) {
         let mut open = self.show_export_modal;
-        egui::Window::new("⬇ Print PDF & High-DPI Export")
+        egui::Window::new("Export your design")
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
@@ -4183,8 +4183,8 @@ impl CanvasStudioApp {
                 let preflight = run_export_preflight(&self.project, self.export_dpi);
                 if preflight.issues.is_empty() {
                     ui.colored_label(
-                        Color32::from_rgb(16, 185, 129),
-                        "✓ Print Preflight Passed (No overflow, missing fonts, or low-DPI warnings)",
+                        studio_theme::ACCENT,
+                        "Print checks passed: no overflow, missing fonts or low-resolution warnings.",
                     );
                 } else {
                     egui::Frame::none()
@@ -4195,7 +4195,7 @@ impl CanvasStudioApp {
                             ui.colored_label(
                                 Color32::from_rgb(248, 113, 113),
                                 format!(
-                                    "⚠ Preflight Warnings ({} issue(s)):",
+                                    "Print checks: {} issue(s) to review:",
                                     preflight.issues.len()
                                 ),
                             );
@@ -4243,12 +4243,12 @@ impl CanvasStudioApp {
                         [410.0, 40.0],
                         egui::Button::new(
                             RichText::new(
-                                "🖨 Export Print-Ready Vector PDF (.pdf with Embedded Fonts)",
+                                "Export print-ready PDF",
                             )
                             .strong()
-                            .color(Color32::WHITE),
+                            .color(Color32::from_rgb(16,44,38)),
                         )
-                        .fill(Color32::from_rgb(225, 29, 72)),
+                        .fill(studio_theme::ACCENT),
                     )
                     .clicked()
                 {
@@ -4287,12 +4287,12 @@ impl CanvasStudioApp {
                         [410.0, 36.0],
                         egui::Button::new(
                             RichText::new(format!(
-                                "🖼 Export {} DPI PNG ({}×{} px) (.png)",
+                                "Export PNG · {} DPI · {}×{} px",
                                 self.export_dpi, dpi_w, dpi_h
                             ))
                             .strong(),
                         )
-                        .fill(Color32::from_rgb(58, 156, 130)),
+                        .fill(studio_theme::RAISED),
                     )
                     .clicked()
                 {
@@ -4326,12 +4326,12 @@ impl CanvasStudioApp {
                         [410.0, 36.0],
                         egui::Button::new(
                             RichText::new(format!(
-                                "📷 Export {} DPI JPEG ({}×{} px) (.jpg)",
+                                "Export JPEG · {} DPI · {}×{} px",
                                 self.export_dpi, dpi_w, dpi_h
                             ))
                             .strong(),
                         )
-                        .fill(Color32::from_rgb(16, 185, 129)),
+                        .fill(studio_theme::RAISED),
                     )
                     .clicked()
                 {
@@ -4365,9 +4365,9 @@ impl CanvasStudioApp {
                     .add_sized(
                         [410.0, 36.0],
                         egui::Button::new(
-                            RichText::new("📐 Export Scalable Vector SVG (.svg)").strong(),
+                            RichText::new("Export editable SVG").strong(),
                         )
-                        .fill(Color32::from_rgb(39, 111, 94)),
+                        .fill(studio_theme::RAISED),
                     )
                     .clicked()
                 {
@@ -4391,9 +4391,9 @@ impl CanvasStudioApp {
                     .add_sized(
                         [410.0, 36.0],
                         egui::Button::new(
-                            RichText::new("🌐 Export Interactive HTML5 Slide Deck (.html)").strong(),
+                            RichText::new("Export presentation HTML").strong(),
                         )
-                        .fill(Color32::from_rgb(37, 99, 235)),
+                        .fill(studio_theme::RAISED),
                     )
                     .clicked()
                 {
