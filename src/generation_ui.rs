@@ -366,7 +366,7 @@ impl CanvasStudioApp {
             ui.add_space(20.);ui.heading("Your creations");
             let creations=self.generation_ui.jobs.clone().into_iter().filter(|j|["ai_image","ai_video"].contains(&j["mode"].as_str().unwrap_or(""))).collect::<Vec<_>>();
             if creations.is_empty(){ui.label("Your next creation starts with an idea.");}
-            for job in creations.iter().take(8){let id=job["id"].as_str().unwrap_or("");ui.push_id(id,|ui|{ui.group(|ui|{
+            for job in creations.iter().take(8){let id=job["id"].as_str().unwrap_or("");ui.push_id(id,|ui|{ui.group(|ui|{for b in &self.generation_ui.batches{if let Some((i,shot))=b["shots"].as_array().unwrap().iter().enumerate().find(|(_,s)|s["job_id"]==id){ui.small(format!("{} / Shot {}: {}",b["name"].as_str().unwrap_or("Series"),i+1,shot["direction"].as_str().unwrap_or("")));}}
                 if job["state"]=="running" {ui.horizontal(|ui|{ui.spinner();ui.strong(job["phase"].as_str().unwrap_or("Getting ready"));if let Some(seconds)=job["elapsed_seconds"].as_u64(){ui.small(format!("{}m {}s",seconds/60,seconds%60));}});}
                 else if job["state"]=="complete" {
                     ui.strong(if job["mode"]=="ai_video"{"Your video is ready"}else{"Your image is ready"});
