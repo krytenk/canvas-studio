@@ -1,5 +1,14 @@
 # Canvas Studio validation
 
+## 1.23.0 personal Modal generation
+
+158 engine/transport checks pass, alongside the full native/browser regression.
+Real Qwen Image 2512 and Wan 2.2 I2V A14B generation completed through the app
+worker and live-editor MCP, with verified output/reference hashes, design/timeline
+import and portable reopening. Deployment image order, temporary disk allocation
+and GPU fallback were corrected and tested. See [the live Modal report](MODAL-GPU-ACCEPTANCE.md)
+for measured latency, visual/decoding checks and limits.
+
 ## 1.22.0 studio appearance
 
 108 engine checks pass. The visual refinement retains the existing editing and

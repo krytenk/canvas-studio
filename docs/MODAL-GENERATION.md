@@ -123,6 +123,7 @@ records, cancellation, references and output integrity. An isolated fake SDK dri
 actual browser/app workers through PNG/MP4 delivery, design/timeline import and
 native portable reopening. These checks make no model-quality or live-GPU claim.
 
-Real deployment and GPU acceptance require the owner's Modal authorisation and
-verified credit controls. Record actual inference/device results separately after
-those runs; do not treat an offline fixture as evidence of cloud execution.
+Real Qwen image and Wan reference-video calls subsequently passed on A100 80 GB
+and H100 80 GB respectively. See the separate [live GPU acceptance report](MODAL-GPU-ACCEPTANCE.md)
+for device receipts, timing, output hashes, cancellation and scope. Offline fixtures
+remain distinct from evidence of cloud execution.

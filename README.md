@@ -48,13 +48,14 @@ formats as a campaign bundle with the editable master and output manifest.
 [Modal generation](docs/MODAL-GENERATION.md) adds private credit-backed larger-GPU
 image/video jobs with automatic delivery and an owner-reviewed allowance. Hugging
 Face/Civitai provide compatible weights; the official Modal SDK holds its credentials.
+Real Qwen image and Wan reference-video calls passed the scoped [Modal GPU checks](docs/MODAL-GPU-ACCEPTANCE.md).
 The default publishing edition remains available without generation.
 
 
 The publishing profile hides generation and rejects generation requests.
 `CANVAS_STUDIO_PROFILE=personal ./run.sh` explicitly opens the existing optional
-personal tools. This is not a hosted paid-generation integration; provider and
-model terms still apply.
+personal tools. Personal GPU runs use the owner’s compute account; provider and
+model terms apply.
 
 [Generation studio](docs/GENERATION-STUDIO.md) adds reviewed free-weight image/video
 recipes, live Hugging Face/Civitai metadata discovery, a model/content-mode selector,

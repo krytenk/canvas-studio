@@ -6,6 +6,7 @@
 - Added monthly credit review, conservative local reservations, single unresolved-job guard, resumable call identities, remote cancellation and verified output/reference delivery.
 - Uses ephemeral model storage and zero warm minimums; provider keys are referenced through owner-created Modal Secrets rather than copied from local source connections.
 - Added owner-only personal-profile setup while explicit publishing deployments keep generation disabled.
+- Fixed live Modal build ordering and temporary disk requests; added an H100 fallback for a busy A100 pool. Real Qwen image and Wan reference-video runs passed with verified import and portable reopening.
 - Added offline budget/integrity tests and actual app/worker/browser PNG and reference-video delivery tests with an isolated fake SDK. Live GPU acceptance is recorded separately.
 
 
