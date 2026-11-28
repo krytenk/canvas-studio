@@ -22,9 +22,9 @@ def run(binary):
         driver=qa/'driver.py';driver.write_text('''import sys,time,importlib
 sys.path.insert(0,sys.argv[1]);import native_ui as ui
 ui.X.XMoveResizeWindow(ui.d,ui.w,0,0,1280,900);ui.X.XFlush(ui.d);time.sleep(.8)
-ui=importlib.reload(ui);ui.focus();ui.click(350,20);ui.screenshot(sys.argv[2]+'/research.png')
-ui.click(185,406);ui.screenshot(sys.argv[2]+'/reader.png')
-ui.click(730,330);ui.chord('Control_L','s');time.sleep(.5);ui.screenshot(sys.argv[2]+'/notes-added.png')
+ui=importlib.reload(ui);ui.focus();ui.click(397,22);ui.screenshot(sys.argv[2]+'/research.png')
+ui.click(185,462);ui.screenshot(sys.argv[2]+'/reader.png')
+ui.click(730,374);ui.chord('Control_L','s');time.sleep(.5);ui.screenshot(sys.argv[2]+'/notes-added.png')
 ui.X.XMoveResizeWindow(ui.d,ui.w,0,0,1024,680);ui.X.XFlush(ui.d);time.sleep(.5)
 ui=importlib.reload(ui);ui.screenshot(sys.argv[2]+'/minimum.png')
 ui.click(148,20);ui.screenshot(sys.argv[2]+'/home-publishing.png')

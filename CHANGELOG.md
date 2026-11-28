@@ -1,5 +1,14 @@
 # Changes
 
+## 1.22.0 - Graphite studio visual refinement
+
+- Unified desktop/browser chrome around a graphite palette, mint selection and action accents, clearer borders and consistent typography.
+- Added four shared, locally bundled workflow illustrations and embedded browser UI fonts; no remote font/CDN dependency.
+- Refined Home cards, current-project panel, library, inspector, Research, Film and Mockups while preserving the document engine and task routes.
+- Added distinct keyboard focus and restrained hover motion, with browser reduced-motion support.
+- Checked real rendered contrast samples, keyboard navigation, narrow layouts and existing native/browser editing workflows.
+
+
 ## 1.21.0 — personal Research and a publishing-first profile
 
 - Bring Reference Desk output into a shared Research workspace: scoped saved-file discovery, transcript previews, portable project copies, cited page notes, SRT captions and audio/video library import.

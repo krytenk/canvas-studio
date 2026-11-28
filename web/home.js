@@ -42,7 +42,7 @@ api('/api/workflows').then(r=>r.json()).then(catalog=>{
  if(!catalog.generation_available){aiRail.hidden=true;}else{$('home-desktop-tools').after(button('Generate an image…',()=>homeTask('image')));}
  $('home-tasks').replaceChildren(...catalog.tasks.map((task,index)=>{
   const card=elem('article',{class:'home-task home-task-'+task.id});
-  const art=elem('div',{class:'home-task-art','aria-hidden':'true'});art.append(elem('span',{},String(index+1).padStart(2,'0')));
+  const art=elem('div',{class:'home-task-art','aria-hidden':'true'});art.append(elem('img',{src:'/workflow-'+task.id+'.svg',alt:'',width:600,height:220}));
   card.append(art,elem('h2',{},task.title),elem('p',{},task.description),button(task.title,()=>homeTask(task.id),{class:'primary'}),elem('small',{},task.next));return card;
  }));
 }).catch(error=>{$('home-tasks').replaceChildren(elem('p',{},'Starting points could not load. Use the sidebar or open a design.'),button('Try again',()=>location.reload()));notice(error.message,true);});

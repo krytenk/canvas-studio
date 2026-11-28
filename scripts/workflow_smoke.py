@@ -20,9 +20,30 @@ def run(binary,chrome):
             context=browser.new_context(viewport={'width':1440,'height':1000},accept_downloads=True)
             page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
             page.goto(match[0]);page.locator('#home-tasks .home-task').last.wait_for()
+            page.evaluate('document.fonts.ready')
+            page.wait_for_function("() => [...document.querySelectorAll('.home-task-art img')].every(i=>i.complete && i.naturalWidth>0)")
             assert page.locator('#studio-home').is_visible()
             assert page.locator('#home-tasks .home-task').count()==4
             assert not page.get_by_role('button',name='Image and video generation',exact=True).is_visible()
+            # Check the actual rendered text/control pairs, not just palette constants.
+            contrast_script='''selectors => {
+              const luminance=c=>{const v=c.match(/[\\d.]+/g).slice(0,3).map(Number).map(n=>{n/=255;return n<=.04045?n/12.92:((n+.055)/1.055)**2.4});return .2126*v[0]+.7152*v[1]+.0722*v[2]};
+              return selectors.map(selector=>{
+                const el=document.querySelector(selector),fg=getComputedStyle(el).color;let bg=getComputedStyle(el).backgroundColor,parent=el;
+                while(bg==='rgba(0, 0, 0, 0)'&&parent.parentElement){parent=parent.parentElement;bg=getComputedStyle(parent).backgroundColor;}
+                const a=luminance(fg),b=luminance(bg);return {selector,ratio:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+              });
+            }'''
+            def audit_contrast(selectors):
+                samples=page.evaluate(contrast_script,selectors)
+                assert all(c['ratio']>=4.5 for c in samples),samples
+                return samples
+            contrasts=audit_contrast(['.home-task .primary','.home-task p','.home-intro p','.rail-tool.active','#home-continue','.home-more summary'])
+            page.keyboard.press('Tab')
+            assert page.evaluate("document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle!=='none'")
+            page.emulate_media(reduced_motion='reduce')
+            assert page.locator('.home-task-art img').first.evaluate("e=>getComputedStyle(e).transitionDuration")=='0s'
+            page.emulate_media(reduced_motion='no-preference')
             page.screenshot(path=qa/'home-desktop.png',full_page=True)
             page.set_viewport_size({'width':700,'height':900})
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
@@ -33,6 +54,7 @@ def run(binary,chrome):
             page.get_by_role('button',name='Preview The Editorial',exact=True).click()
             page.get_by_role('button',name='Create design',exact=True).click()
             page.wait_for_function('() => state.elements.length>0')
+            contrasts+=audit_contrast(['.inspector-tabs button:not(.active)','.inspector-tabs button.active','.template-card-name'])
             doc=page.evaluate('state.document_id')
             page.get_by_role('button',name='+ Text',exact=True).click()
             page.locator('#text-content').fill('A draft that must survive Home')
@@ -62,10 +84,10 @@ def run(binary,chrome):
             page.on('dialog',lambda d:d.accept())
             chooser.value.set_files(qa/'home-roundtrip.canvas')
             page.locator('#studio-home').wait_for(state='hidden')
-            assert '1.20.' in page.title() or '1.21.' in page.title()
+            assert page.title()==f"Canvas Studio {page.evaluate('state.version')} · Creative workspace"
             assert not errors,errors
             context.close();browser.close()
-        report={'shared_four_tasks':'passed','first_use_and_existing_document':'passed','draft_and_document_preservation':'passed','editable_native_delivery':'passed','open_from_home':'passed','700px_no_overflow':'passed','page_errors':errors}
+        report={'shared_four_tasks':'passed','first_use_and_existing_document':'passed','draft_and_document_preservation':'passed','editable_native_delivery':'passed','open_from_home':'passed','700px_no_overflow':'passed','rendered_contrast_samples':contrasts,'keyboard_focus':'passed','reduced_motion':'passed','local_fonts_and_artwork':'passed','page_errors':errors}
         (qa/'report.json').write_text(json.dumps(report,indent=2));print(json.dumps(report,indent=2))
     finally:process.terminate();process.wait(timeout=10);log.close()
 

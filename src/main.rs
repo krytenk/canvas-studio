@@ -46,6 +46,7 @@ mod reference_desk;
 mod research_tests;
 mod research_ui;
 mod studio_catalog;
+mod studio_theme;
 mod studio_ui;
 mod template_library;
 mod templates;
@@ -62,8 +63,8 @@ mod workflows;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    self, Color32, Context, Key, Layout, Margin, RichText, Rounding, ScrollArea, Stroke,
-    TopBottomPanel, Ui, Vec2,
+    self, Color32, Context, Key, Layout, Margin, RichText, ScrollArea, Stroke, TopBottomPanel, Ui,
+    Vec2,
 };
 
 use crate::canvas_view::{render_interactive_canvas, CanvasAction, CanvasInteractionState};
@@ -1592,9 +1593,9 @@ impl CanvasStudioApp {
             .exact_height(78.0)
             .frame(
                 egui::Frame::none()
-                    .fill(Color32::from_rgb(15, 17, 23))
+                    .fill(Color32::from_rgb(20, 25, 32))
                     .inner_margin(Margin::symmetric(14.0, 8.0))
-                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(38, 41, 52))),
+                    .stroke(Stroke::new(1.0_f32, studio_theme::BORDER)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -1602,9 +1603,9 @@ impl CanvasStudioApp {
                         RichText::new("Canvas Studio")
                             .strong()
                             .size(16.0)
-                            .color(Color32::from_rgb(126, 218, 190)),
+                            .color(studio_theme::ACCENT),
                     )
-                    .fill(Color32::from_rgb(28, 32, 46))
+                    .fill(studio_theme::SURFACE)
                     .rounding(8.0);
                     if ui
                         .add(home_btn)
@@ -1665,7 +1666,7 @@ impl CanvasStudioApp {
                             ui.label(
                                 RichText::new("Print & Digital Format Presets")
                                     .strong()
-                                    .color(Color32::from_rgb(126, 218, 190)),
+                                    .color(studio_theme::ACCENT),
                             );
                             for fmt in DesignFormat::all_presets() {
                                 let (fw, fh) = fmt.dimensions();
@@ -1725,7 +1726,7 @@ impl CanvasStudioApp {
                                 .strong()
                                 .color(Color32::from_rgb(15, 23, 42)),
                         )
-                        .fill(Color32::from_rgb(126, 218, 190))
+                        .fill(studio_theme::ACCENT)
                         .rounding(8.0);
                         if ui
                             .add(pres_btn)
@@ -1812,7 +1813,7 @@ impl CanvasStudioApp {
                                     .strong()
                                     .color(Color32::from_rgb(15, 23, 42)),
                             )
-                            .fill(Color32::from_rgb(126, 218, 190)),
+                            .fill(studio_theme::ACCENT),
                         )
                         .clicked()
                     {
@@ -1858,7 +1859,7 @@ impl CanvasStudioApp {
                 egui::Frame::none()
                     .fill(Color32::from_rgb(22, 24, 31))
                     .inner_margin(Margin::symmetric(12.0, 6.0))
-                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(38, 41, 52))),
+                    .stroke(Stroke::new(1.0_f32, studio_theme::BORDER)),
             )
             .show(ctx, |ui| {
                 ScrollArea::horizontal().show(ui, |ui| {
@@ -1867,7 +1868,7 @@ impl CanvasStudioApp {
                             ui.label(
                                 RichText::new("✏ Freehand Draw Active")
                                     .strong()
-                                    .color(Color32::from_rgb(126, 218, 190)),
+                                    .color(studio_theme::ACCENT),
                             );
                             if ui.button("Exit Draw Mode").clicked() {
                                 self.canvas_state.drawing_mode = false;
@@ -2481,9 +2482,9 @@ impl CanvasStudioApp {
             .resizable(false)
             .frame(
                 egui::Frame::none()
-                    .fill(Color32::from_rgb(15, 17, 23))
+                    .fill(Color32::from_rgb(20, 25, 32))
                     .inner_margin(Margin::symmetric(6.0, 10.0))
-                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(38, 41, 52))),
+                    .stroke(Stroke::new(1.0_f32, studio_theme::BORDER)),
             )
             .show(ctx, |ui| {
                 ScrollArea::vertical()
@@ -3145,7 +3146,7 @@ impl CanvasStudioApp {
                 "Local deterministic image filters, edge-color cutout, palette extraction, and copy templates.",
             )
             .size(12.0)
-            .color(Color32::from_rgb(126, 218, 190)),
+            .color(studio_theme::ACCENT),
         );
         ui.add_space(10.0);
 
@@ -4140,7 +4141,7 @@ impl CanvasStudioApp {
                         w_mm, h_mm, w_pt, h_pt
                     ))
                     .strong()
-                    .color(Color32::from_rgb(126, 218, 190)),
+                    .color(studio_theme::ACCENT),
                 );
                 ui.label(format!(
                     "Raster Output at {} DPI: {} × {} px",
@@ -4422,26 +4423,7 @@ fn color_Edit_button(ui: &mut Ui, color: &mut ColorRgba) {
 }
 
 fn apply_canvas_studio_theme(ctx: &Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = Color32::from_rgb(20, 22, 30);
-    visuals.panel_fill = Color32::from_rgb(20, 22, 30);
-    visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(30, 33, 44);
-    visuals.widgets.inactive.bg_fill = Color32::from_rgb(36, 40, 54);
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(52, 58, 82);
-    visuals.widgets.active.bg_fill = Color32::from_rgb(58, 156, 130);
-    visuals.selection.bg_fill = Color32::from_rgb(39, 111, 94);
-    ctx.style_mut(|s| {
-        s.spacing.item_spacing = Vec2::new(7., 6.);
-    });
-    for widget in [
-        &mut visuals.widgets.inactive,
-        &mut visuals.widgets.hovered,
-        &mut visuals.widgets.active,
-    ] {
-        widget.rounding = Rounding::same(5.);
-    }
-    visuals.window_rounding = Rounding::same(12.0);
-    ctx.set_visuals(visuals);
+    studio_theme::apply(ctx);
 }
 
 fn build_window_icon() -> egui::IconData {

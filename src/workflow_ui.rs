@@ -56,35 +56,46 @@ impl CanvasStudioApp {
     }
 
     pub(crate) fn render_start_screen(&mut self, ui: &mut Ui) {
+        use crate::studio_theme as theme;
+        egui::Frame::none().inner_margin(Margin::same(22.)).show(ui, |ui| {
         ScrollArea::vertical().show(ui, |ui| {
-            ui.add_space(14.);
-            ui.label(RichText::new("YOUR CREATIVE WORKSPACE").size(11.).color(Color32::from_rgb(126,218,190)));
-            ui.heading(RichText::new("What would you like to make?").size(30.).color(Color32::WHITE));
+            ui.add_space(4.);
+            ui.label(RichText::new("YOUR CREATIVE WORKSPACE").size(11.).color(theme::MUTED));
+            ui.heading(RichText::new("What would you like to make?").size(30.).strong().color(theme::TEXT));
             ui.label("Choose a starting point. Your current project stays here while you explore.");
             ui.add_space(18.);
-            let columns = if ui.available_width() >= 620. { 2 } else { 1 };
+            let columns = if ui.available_width() >= 1100. { 4 } else if ui.available_width() >= 620. { 2 } else { 1 };
             let tasks = crate::workflows::TASKS;
             for row in tasks.chunks(columns) {
                 ui.columns(columns, |cols| {
                     for (col, task) in cols.iter_mut().zip(row) {
-                        egui::Frame::none().fill(Color32::from_rgb(28,37,44)).rounding(12.)
-                            .inner_margin(Margin::same(18.)).stroke(Stroke::new(1_f32,Color32::from_rgb(61,82,85)))
+                        egui::Frame::none().fill(theme::SURFACE).rounding(14.)
+                            .inner_margin(Margin::same(16.)).stroke(Stroke::new(1_f32,theme::BORDER))
                             .show(col, |ui| {
-                                ui.set_min_width(ui.available_width()); ui.set_min_height(126.);
-                                ui.label(RichText::new(task.title).size(20.).strong().color(Color32::WHITE));
-                                ui.add_space(6.); ui.label(task.description); ui.add_space(10.);
-                                if ui.add(egui::Button::new(RichText::new(task.title).color(Color32::WHITE)).fill(Color32::from_rgb(30,113,92)).min_size(Vec2::new(0.,36.))).on_hover_text(task.next).clicked() { self.open_workflow(task.id); }
+                                ui.set_min_width(ui.available_width()); ui.set_min_height(230.);
+                                let width=ui.available_width();
+                                ui.add(egui::Image::from_bytes(format!("bytes://workflow-{}.svg",task.id),theme::artwork(task.id)).fit_to_exact_size(Vec2::new(width,width*220./600.)).rounding(8.));
+                                ui.add_space(8.);
+                                ui.label(RichText::new(task.title).size(20.).strong().color(theme::TEXT));
+                                ui.add_space(6.);
+                                ui.allocate_ui_with_layout(Vec2::new(width,64.),Layout::top_down(egui::Align::Min),|ui| { ui.set_min_height(64.); ui.label(task.description); });
+                                ui.add_space(10.);
+                                if ui.add(egui::Button::new(RichText::new(task.title).strong().color(Color32::from_rgb(16,44,38))).fill(theme::ACCENT).min_size(Vec2::new(0.,36.))).on_hover_text(task.next).clicked() { self.open_workflow(task.id); }
                             });
                     }
                 });
                 ui.add_space(12.);
             }
             ui.add_space(6.);
-            ui.strong(format!("Current project: {}", self.project.title));
+            egui::Frame::none().fill(theme::SELECTED).rounding(12.).inner_margin(Margin::same(18.)).stroke(Stroke::new(1_f32,Color32::from_rgb(87,125,113))).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(RichText::new("YOUR CURRENT PROJECT").small().color(theme::ACCENT));
+            ui.strong(&self.project.title);
             ui.label(format!("{} page(s) · {}", self.project.pages.len(), if self.dirty {"Unsaved changes - save an editable copy to keep them."} else if self.current_project_path.is_some() {"Saved file open."} else {"Ready for your next idea."}));
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Continue current project").clicked() { self.screen = self.home_return; }
                 if ui.button("Open design...").clicked() { self.open_design_picker(); }
+            });
             });
             ui.add_space(12.);
             ui.collapsing("More tools and formats", |ui| {
@@ -96,6 +107,7 @@ impl CanvasStudioApp {
                 });
             });
             ui.add_space(12.); ui.label(RichText::new(format!("Canvas Studio {} · on this computer",env!("CARGO_PKG_VERSION"))).small());
+        });
         });
     }
 }

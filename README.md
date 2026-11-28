@@ -4,7 +4,7 @@ A standalone desktop editor for visual designs and printable documents, written
 in Rust with egui. Design and editing run locally, without an account,
 subscription or connected model service.
 
-Current development: **1.21.0**, with shared task-led Home screens, personal
+Current development: **1.22.0**, with shared task-led Home screens, personal
 Reference Desk research imports, imported fonts, rich paragraphs, portable
 projects, linked collections/CSV production, books, checked word searches and
 local browser editing. A 42-template / 95-page visual catalog includes editable
@@ -270,3 +270,5 @@ your Linux desktop/menu shortcuts. Existing Camva launchers are backed up and
 redirected to the current app. The launcher works independently of the current
 directory, accepts a `.canvas` file, and writes private startup details to
 `~/.local/state/canvas-studio/desktop.log` (or `$XDG_STATE_HOME/canvas-studio`).
+
+Visual refinement: [studio visual language and research](docs/VISUAL-DESIGN.md).

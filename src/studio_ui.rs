@@ -56,15 +56,15 @@ impl CanvasStudioApp {
         ui.label(
             RichText::new(format!("{} considered starting points", templates.len()))
                 .size(10.5)
-                .color(Color32::from_rgb(139, 151, 163)),
+                .color(crate::studio_theme::MUTED),
         );
         for tpl in templates {
             ui.add_space(10.);
             let texture = self.studio_template_texture(ui, tpl.id);
             egui::Frame::none()
-                .fill(Color32::from_rgb(32, 39, 47))
+                .fill(crate::studio_theme::SURFACE)
                 .rounding(10.)
-                .stroke(Stroke::new(1_f32, Color32::from_rgb(52, 62, 73)))
+                .stroke(Stroke::new(1_f32, crate::studio_theme::BORDER))
                 .inner_margin(Margin::same(11.))
                 .show(ui, |ui| {
                     if let Some(texture) = texture {
@@ -95,12 +95,12 @@ impl CanvasStudioApp {
                         RichText::new(tpl.name)
                             .strong()
                             .size(14.)
-                            .color(Color32::from_rgb(235, 241, 245)),
+                            .color(crate::studio_theme::TEXT),
                     );
                     ui.label(
                         RichText::new(tpl.subtitle)
                             .size(10.5)
-                            .color(Color32::from_rgb(148, 160, 173)),
+                            .color(crate::studio_theme::MUTED),
                     );
                     ui.add_space(7.);
                     ui.horizontal(|ui| {
@@ -137,16 +137,16 @@ pub(crate) fn tool_button(ui: &mut Ui, tab: DockTab, active: bool) -> egui::Resp
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
     });
     let bg = if active {
-        Color32::from_rgb(37, 67, 62)
+        crate::studio_theme::SELECTED
     } else if response.hovered() {
-        Color32::from_rgb(34, 42, 51)
+        crate::studio_theme::RAISED
     } else {
         Color32::TRANSPARENT
     };
     let color = if active {
-        Color32::from_rgb(133, 223, 195)
+        crate::studio_theme::ACCENT
     } else {
-        Color32::from_rgb(155, 168, 181)
+        crate::studio_theme::MUTED
     };
     let painter = ui.painter();
     painter.rect_filled(rect, 8., bg);

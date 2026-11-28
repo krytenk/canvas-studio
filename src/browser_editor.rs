@@ -204,6 +204,13 @@ fn request(stream: &mut TcpStream, gate: Option<(&str, &str)>) -> Result<Request
                 "/vendor/three.core.js",
                 "/mockups.css",
                 "/style.css",
+                "/studio-theme.css",
+                "/ui-regular.ttf",
+                "/ui-bold.ttf",
+                "/workflow-product.svg",
+                "/workflow-campaign.svg",
+                "/workflow-video.svg",
+                "/workflow-research.svg",
             ]
             .contains(&path.as_str());
         if headers.get("host").map(String::as_str) != Some(host)
@@ -1546,6 +1553,28 @@ fn handle(stream: &mut TcpStream, host: &str, token: &str, session: &Mutex<Sessi
                 "text/javascript; charset=utf-8",
                 include_bytes!("../web/app.js").as_slice(),
             )),
+            "/studio-theme.css" => Some((
+                "text/css",
+                include_bytes!("../web/studio-theme.css").as_slice(),
+            )),
+            "/ui-regular.ttf" => Some((
+                "font/ttf",
+                include_bytes!("../assets/fonts/NotoSans-Regular.ttf").as_slice(),
+            )),
+            "/ui-bold.ttf" => Some((
+                "font/ttf",
+                include_bytes!("../assets/fonts/NotoSans-Bold.ttf").as_slice(),
+            )),
+            "/workflow-product.svg" => {
+                Some(("image/svg+xml", crate::studio_theme::artwork("product")))
+            }
+            "/workflow-campaign.svg" => {
+                Some(("image/svg+xml", crate::studio_theme::artwork("campaign")))
+            }
+            "/workflow-video.svg" => Some(("image/svg+xml", crate::studio_theme::artwork("video"))),
+            "/workflow-research.svg" => {
+                Some(("image/svg+xml", crate::studio_theme::artwork("research")))
+            }
             "/style.css" => Some((
                 "text/css; charset=utf-8",
                 include_bytes!("../web/style.css").as_slice(),
