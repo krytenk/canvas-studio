@@ -8,7 +8,7 @@ button,input,textarea,select{font:inherit}button{background:var(--chrome-soft);b
 button:hover{background:#334152;border-color:#62758c}button:active:not(:disabled){background:#3d4f62}button:disabled{opacity:.5;cursor:not-allowed}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 input,textarea,select{background:var(--studio-field);color:var(--ink);border-color:var(--line);border-radius:7px;min-height:34px}input:focus,textarea:focus,select:focus{border-color:var(--accent)}input::placeholder,textarea::placeholder{color:#9aabbd;opacity:1}input[type=checkbox]{min-height:0}input[type=range]{accent-color:var(--accent)}
-label{color:var(--muted);font-size:12px}a{color:var(--accent);text-underline-offset:3px}summary{cursor:pointer}.muted,.tab-content p{color:var(--muted);font-size:12px;line-height:1.7}
+label{color:var(--muted);font-size:12px}a{color:var(--accent);text-underline-offset:3px}summary{cursor:pointer;color:var(--muted);font-size:12px}.muted,.tab-content p{color:var(--muted);font-size:12px;line-height:1.7}
 .primary,.ink,.top-actions .primary,.top-actions .ink,#film-studio button.primary,.mockup-studio button.primary{background:var(--accent);color:#102c26;border-color:var(--accent);font-weight:600}
 .primary:hover,.ink:hover,.top-actions .primary:hover,.top-actions .ink:hover,#film-studio button.primary:hover,.mockup-studio button.primary:hover{background:#b4efdc;border-color:#b4efdc}
 .quiet-danger{color:#ffb5b5}h1,h2,h3{font-family:'Studio Sans',system-ui,sans-serif;color:var(--ink);line-height:1.25}h1{letter-spacing:-1.1px}h2{letter-spacing:-.45px}.eyebrow{color:#afbccb;font-size:10px;letter-spacing:1.65px}
