@@ -26,7 +26,13 @@ credits; it can save the much larger cost of reloading a model between requests.
 There are no scheduled warmers. A fresh request still requires this month's
 credit review and a conservative US$2.50 local reservation. The owner can review
 an allowance up to US$25, bounded by verified free credits with a US$5 setup
-buffer. Changing the allowance does not clear reservations for earlier jobs.
+buffer. Changing the allowance does not clear earlier jobs. Verified completed calls use
+a conservative bookkeeping estimate of US$0.002 per elapsed second, including
+CPU preparation and queue/startup time, plus 90 seconds of headroom, capped at the
+original US$2.50 reservation. Cancelled, failed, active or uncertain calls retain
+their full reservation. This restores unused provisional allowance without
+claiming to measure the provider invoice. The zero spend limit and provider usage
+cap remain the enforcement controls for credit-only operation.
 [Scaling](https://modal.com/docs/guide/scale).
 
 ## Cache contents and eviction

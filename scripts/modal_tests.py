@@ -123,6 +123,18 @@ class ModalTests(unittest.TestCase):
  def test_cancel_during_cpu_preparation_never_starts_gpu(self):
   run=transport.submit(self.spec,self.folder,'test-document',lambda _:None);transport.cancel(run,'test-document')
   self.prep.cancel.assert_called_once_with(terminate_containers=True);self.gpu_function.spawn.assert_not_called()
+ def test_only_verified_completed_calls_release_provisional_allowance(self):
+  row={'state':'complete','call_id':'known','reserved_usd':2.5,'created_at':100,'completed_at':150}
+  self.assertEqual(transport.allowance_charge(row),.28)
+  for change in ({'state':'running'},{'state':'cancelled'},{'state':'unconfirmed'},{'call_id':None},{'completed_at':float('nan')},{'completed_at':99},{'reserved_usd':float('nan')},{'reserved_usd':'invalid'}):self.assertEqual(transport.allowance_charge({**row,**change}),2.5)
+  self.assertEqual(transport.allowance_charge({**row,'completed_at':10000}),2.5)
+ def test_completed_short_calls_do_not_permanently_exhaust_the_allowance(self):
+  transport.write(transport.root()/'connections.json',{'modal_enabled':'true','modal_budget_usd':'5','modal_credit_month':transport.month()})
+  for digit in ('a','b'):
+   data={'compute':'modal','state':'complete','call_id':'known','document_id':'older','reserved_usd':2.5,'created_at':100,'completed_at':150,'credit_month':transport.month()}
+   transport.write(transport.record_path('run-'+digit*24),data)
+  new=transport.reserve('run-'+'c'*24,'test-document',self.spec)
+  self.assertEqual(new['reserved_usd'],2.5)
  def test_invalid_reference_is_rejected_before_reservation_or_upload(self):
   spec=copy.deepcopy(self.spec);spec['model']=copy.deepcopy(next(m for m in ai.catalog()['models'] if m['pipeline']=='Flux2KleinPipeline'))
   spec['references']=[{'path':str(Path(self.temp.name)/'missing.png'),'sha256':'a'*64}]

@@ -1,8 +1,9 @@
 """Credit-bounded Modal transport. Credentials are resolved by Modal's SDK.
 No account token is returned, copied into a request or added to the document.
 """
-import argparse,copy,datetime,fcntl,hashlib,importlib.util,json,os,re,secrets,time
+import argparse,copy,datetime,fcntl,hashlib,importlib.util,json,math,os,re,secrets,time
 from contextlib import contextmanager
+from decimal import Decimal,ROUND_CEILING
 from pathlib import Path
 from studio_inference import reference_items,reference_fingerprint,validate,weight_recipe,weight_key
 
@@ -45,6 +46,22 @@ def gpu_for(model):
  if requested in FUNCTIONS:return requested
  if model.get('pipeline') in ('StableDiffusionPipeline','StableDiffusionXLPipeline'):return 'l40s'
  return 'a10080' if (model.get('vram_gb') or 80)>32 else 'l40s'
+def allowance_charge(row,fallback_end=None):
+ """Conservative local bookkeeping, not the provider's invoice or balance.
+ Unknown/failed/cancelled work keeps its full reservation. Completed, verified
+ calls release unused provisional allowance using a generous elapsed-time rate.
+ The provider zero spend limit remains the out-of-pocket enforcement boundary.
+ """
+ try:reserved=float(row.get('reserved_usd',RESERVE_USD))
+ except (TypeError,ValueError):return RESERVE_USD
+ if not math.isfinite(reserved) or reserved<0:return RESERVE_USD
+ if row.get('state')!='complete' or not row.get('call_id') or reserved!=RESERVE_USD:return reserved
+ try:
+  end=float(row.get('completed_at',fallback_end));elapsed=end-float(row['created_at'])
+  if not math.isfinite(elapsed) or elapsed<0:return reserved
+  return min(reserved,float(((Decimal(str(elapsed))+90)*Decimal('0.002')).quantize(Decimal('.01'),rounding=ROUND_CEILING)))
+ except (TypeError,ValueError,KeyError):return reserved
+
 def reserve(run_id,document,spec):
  s=config()
  if s.get('modal_enabled')!='true' or s.get('modal_credit_month')!=month():raise ValueError('Confirm this month’s Modal credits and zero spend limit in Connection settings first')
@@ -57,9 +74,9 @@ def reserve(run_id,document,spec):
   rows=[]
   for candidate in (root()/'runs').glob('run-*.json'):
    row=json.loads(candidate.read_text())
-   if row.get('compute')=='modal':rows.append(row)
-  if any(r.get('state') in ('submitting','unconfirmed','running') for r in rows):raise ValueError('Another Modal job needs attention. Continue or cancel it before starting another GPU job')
-  used=sum(float(r.get('reserved_usd',RESERVE_USD)) for r in rows if r.get('credit_month')==month())
+   if row.get('compute')=='modal':rows.append((row,candidate.stat().st_mtime))
+  if any(r.get('state') in ('submitting','unconfirmed','running') for r,_ in rows):raise ValueError('Another Modal job needs attention. Continue or cancel it before starting another GPU job')
+  used=sum(allowance_charge(r,end) for r,end in rows if r.get('credit_month')==month())
   if used+RESERVE_USD>budget:raise ValueError('This month’s local Modal credit allowance has been reserved. Review actual remaining credits before changing it')
   data={'compute':'modal','document_id':document,'model':spec['model'],'spec':spec,
    'credit_month':month(),'reserved_usd':RESERVE_USD,'state':'submitting',
@@ -148,7 +165,7 @@ def create(v,folder,spec_factory,progress):
    if not isinstance(result,dict) or result.get('cache_key')!=weight_key(data['spec']):raise ValueError('Prepared model identity did not match this generation; no GPU was submitted')
    data['preparation']=result;write(record_path(run_id),data)
    data=start_gpu(run_id,document);continue
-  out=verify_result(result,data,folder);data['state']='complete';write(record_path(run_id),data)
+  out=verify_result(result,data,folder);data['state']='complete';data.setdefault('completed_at',time.time());write(record_path(run_id),data)
   return {**out,'preparation':data.get('preparation'),'run_id':run_id,'automatic':True,'url':'https://modal.com/apps'}
  raise ValueError('Modal is still working. Continue this same generation or stop it in Modal')
 def cancel(run_id,document):
